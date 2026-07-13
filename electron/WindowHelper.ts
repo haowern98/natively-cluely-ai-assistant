@@ -957,6 +957,9 @@ export class WindowHelper {
 
     // Show Overlay FIRST
     if (this.overlayWindow && !this.overlayWindow.isDestroyed()) {
+      if (process.platform === 'win32' && this.launcherWindow && !this.launcherWindow.isDestroyed()) {
+        this.launcherWindow.setSkipTaskbar(true);
+      }
       const currentBounds = this.overlayWindow.getBounds();
       const savedBounds = this.overlayBounds
         ? {
@@ -1073,6 +1076,9 @@ export class WindowHelper {
 
     // Show Launcher FIRST
     if (this.launcherWindow && !this.launcherWindow.isDestroyed()) {
+      if (process.platform === 'win32') {
+        this.launcherWindow.setSkipTaskbar(false);
+      }
       if (process.platform === 'win32' && this.contentProtection) {
         // Opacity Shield: Show at 0 opacity first
         this.launcherWindow.setOpacity(0);
