@@ -954,6 +954,7 @@ export class WindowHelper {
     console.log(`[WindowHelper] Switching to OVERLAY (inactive: ${!!inactive})`);
     this.currentWindowMode = 'overlay';
     KeybindManager.getInstance().setMode('overlay'); // Adapted from public PR #123 — verify premium interaction
+    if (process.platform === 'win32') this.launcherWindow?.setSkipTaskbar(true);
 
     // Show Overlay FIRST
     if (this.overlayWindow && !this.overlayWindow.isDestroyed()) {
@@ -1046,6 +1047,7 @@ export class WindowHelper {
     const wasLauncher = this.currentWindowMode === 'launcher';
     this.currentWindowMode = 'launcher';
     KeybindManager.getInstance().setMode('launcher'); // Adapted from public PR #123 — verify premium interaction
+    if (process.platform === 'win32') this.launcherWindow?.setSkipTaskbar(false);
 
     const launcherAlreadyVisible =
       !!this.launcherWindow &&
