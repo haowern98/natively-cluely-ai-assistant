@@ -4138,6 +4138,10 @@ const isMultimodal = !!(imagePaths?.length);
     let prio = 0;
 
     if (!localOnly) {
+      if (this.isCodexCliModel(this.currentModelId) && this.isCodexAvailable()) {
+        cloud.push({ id: 'codex', name: 'ChatGPT (Codex)', isLocal: false, priority: prio++, ttftTimeoutMs: PRO_TTFT_MS,
+          open: (sig) => this.streamWithCodexCli(userContent, systemPrompt, false, imagePaths, sig) });
+      }
       if (this.openaiClient) {
         cloud.push({ id: 'openai', name: 'OpenAI', isLocal: false, priority: prio++, ttftTimeoutMs: FLASH_TTFT_MS,
           open: (sig, att) => this.streamWithOpenaiMultimodal(userContent, imagePaths, systemPrompt, tierModel(ModelFamily.OPENAI, att), sig) });

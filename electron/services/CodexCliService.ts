@@ -40,6 +40,8 @@
  */
 
 import { CodexOAuthService } from './CodexOAuthService';
+import { readFile } from 'node:fs/promises';
+import { extname } from 'node:path';
 
 export type CodexSandboxMode = 'read-only' | 'workspace-write' | 'danger-full-access';
 export type CodexServiceTier = 'default' | 'fast' | 'flex';
@@ -210,6 +212,17 @@ function isTransientStreamMessage(msg: string): boolean {
   return lower.includes('overloaded') || lower.includes('try again') || lower.includes('service unavailable') || lower.includes('capacity');
 }
 
+function imageMimeType(imagePath: string): string {
+  switch (extname(imagePath).toLowerCase()) {
+    case '.png': return 'image/png';
+    case '.jpg':
+    case '.jpeg': return 'image/jpeg';
+    case '.gif': return 'image/gif';
+    case '.webp': return 'image/webp';
+    default: throw new Error(`Unsupported image type: ${extname(imagePath) || 'unknown'}`);
+  }
+}
+
 // =============================================================================
 // CodexCliService — public static surface
 // =============================================================================
@@ -305,7 +318,7 @@ export class CodexCliService {
 
     // Build the request body ONCE outside the retry loop — refreshing
     // tokens doesn't change the prompt.
-    const body = this.buildRequestBody(options);
+    const body = await this.buildRequestBody(options);
     const headers = this.buildHeaders();
 
     // Idle-timeout guard: aborts the HTTP connection if no bytes arrive for
@@ -365,22 +378,23 @@ export class CodexCliService {
    *  - `prompt_cache_key` is a stable session id so the backend can
    *    cache the prompt prefix (codex.md:428-430)
    */
-  private static buildRequestBody(options: CodexCliRunOptions): Record<string, unknown> {
+  private static async buildRequestBody(options: CodexCliRunOptions): Promise<Record<string, unknown>> {
     const resolvedEffort = resolveCodexReasoningEffort(options.model, options.modelReasoningEffort);
 
-    // Image inputs: Responses API wants `type: "input_image"` items.
-    // We don't yet support image-bearing Codex calls in this rewrite
-    // (LLMHelper.buildCodexCliPrompt only passes text) — the imagePaths
-    // arg is accepted for backward-compat but ignored at the wire level.
-    // Future: encode as data URLs the same way LocalWhisperSTT does.
+    const content: Array<Record<string, unknown>> = [
+      { type: 'input_text', text: options.prompt },
+    ];
+    for (const imagePath of options.imagePaths ?? []) {
+      const mimeType = imageMimeType(imagePath);
+      const data = await readFile(imagePath);
+      content.push({ type: 'input_image', image_url: `data:${mimeType};base64,${data.toString('base64')}` });
+    }
 
     const input: Array<Record<string, unknown>> = [
       {
         type: 'message',
         role: 'user',
-        content: [
-          { type: 'input_text', text: options.prompt },
-        ],
+        content,
       },
     ];
 
