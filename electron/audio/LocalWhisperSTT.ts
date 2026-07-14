@@ -38,7 +38,7 @@ import { VadProcessor } from './whisper/vadProcessor';
 import { filterHallucination } from './whisper/hallucinationFilter';
 import { configureTransformersCache } from './whisper/modelManager';
 import { clearLoadSentinel, modelPreloader, writeLoadSentinel } from './whisper/modelPreloader';
-import { buildWorkerInitMessage } from './whisper/inferenceConfig';
+import { buildWorkerInitMessage, WORKER_READY_TIMEOUT_MS } from './whisper/inferenceConfig';
 import { resolveWhisperWorkerPath } from './whisper/workerPathResolver';
 import type { WorkerOutMessage } from './whisper/types';
 import { acquireOnnxSlot, hasEnoughMemoryForOnnxSession, getMinFreeGBForOnnxSession } from '../utils/onnxThreadConfig';
@@ -92,6 +92,8 @@ export class LocalWhisperSTT extends EventEmitter {
     private slotRelease: (() => void) | null = null;
     private taskCounter = 0;
     private workerReady = false;
+    private workerReadyTimer: ReturnType<typeof setTimeout> | null = null;
+    private cpuInitFallbackAttempted = false;
     private isDrainingFinals = false;
     private drainingFinalsInFlight = 0;
     // Pending audio waiting for the worker to become ready. Always finals —
@@ -219,6 +221,7 @@ export class LocalWhisperSTT extends EventEmitter {
         if (this.isActive) return;
         this.isDrainingFinals = false;
         this.drainingFinalsInFlight = 0;
+        this.cpuInitFallbackAttempted = false;
         this.isActive = true;
         this.vad = new VadProcessor();
         this.spawnWorker().catch((err) => {
@@ -626,21 +629,38 @@ export class LocalWhisperSTT extends EventEmitter {
         this.slotRelease = await acquireOnnxSlot('high');
 
         console.log(`[LocalWhisperSTT] Cold-starting worker for ${this.modelId}`);
+        try {
+            this.startColdWorker();
+        } catch (err: any) {
+            this.failWorkerInitialization(`worker could not start: ${err?.message ?? err}`);
+        }
+    }
+
+    private startColdWorker(executionProviders?: string[]): void {
         const workerPath = resolveWhisperWorkerPath();
         writeLoadSentinel(this.modelId);
         this.worker = new Worker(workerPath);
         this.attachWorkerListeners();
-        this.worker.postMessage(buildWorkerInitMessage(this.modelId));
+        this.worker.postMessage(buildWorkerInitMessage(this.modelId, executionProviders));
+        this.armWorkerReadyTimeout(this.worker);
     }
 
     private attachWorkerListeners(): void {
-        if (!this.worker) return;
+        const worker = this.worker;
+        if (!worker) return;
 
-        this.worker.on('message', (msg: WorkerOutMessage) => {
+        worker.on('message', (msg: WorkerOutMessage) => {
+            if (this.worker !== worker) return;
             if (msg.type === 'ready') {
+                this.clearWorkerReadyTimeout();
                 clearLoadSentinel(this.modelId);
                 this.workerReady = true;
                 this.flushPending();
+                return;
+            }
+
+            if (msg.type === 'error' && !this.workerReady) {
+                this.handleWorkerInitFailure(worker, msg.message);
                 return;
             }
 
@@ -710,7 +730,12 @@ export class LocalWhisperSTT extends EventEmitter {
             }
         });
 
-        this.worker.on('error', (err) => {
+        worker.on('error', (err) => {
+            if (this.worker !== worker) return;
+            if (!this.workerReady) {
+                this.handleWorkerInitFailure(worker, err.message);
+                return;
+            }
             // Reset all in-flight streaming state so a dead worker can never
             // permanently pin streamingTaskInFlight=true (which would freeze
             // the loop — symptom: transcription stops after 3-4 questions).
@@ -743,7 +768,12 @@ export class LocalWhisperSTT extends EventEmitter {
         // including the 'error' path above. If the worker is gone, the
         // streaming loop must be unblocked — otherwise streamingTaskInFlight
         // stays true and the next tick silently stalls forever.
-        this.worker.on('exit', (code) => {
+        worker.on('exit', (code) => {
+            if (this.worker !== worker) return;
+            if (!this.workerReady) {
+                this.handleWorkerInitFailure(worker, `worker exited before ready (code=${code})`);
+                return;
+            }
             if (code === 0) {
                 clearLoadSentinel(this.modelId);
                 return; // clean shutdown
@@ -763,6 +793,54 @@ export class LocalWhisperSTT extends EventEmitter {
         });
     }
 
+    private armWorkerReadyTimeout(worker: Worker): void {
+        this.clearWorkerReadyTimeout();
+        const timer = setTimeout(() => {
+            if (this.worker === worker && !this.workerReady) {
+                this.handleWorkerInitFailure(worker, `worker did not become ready within ${WORKER_READY_TIMEOUT_MS}ms`);
+            }
+        }, WORKER_READY_TIMEOUT_MS);
+        (timer as any).unref?.();
+        this.workerReadyTimer = timer;
+    }
+
+    private clearWorkerReadyTimeout(): void {
+        if (this.workerReadyTimer) clearTimeout(this.workerReadyTimer);
+        this.workerReadyTimer = null;
+    }
+
+    private handleWorkerInitFailure(worker: Worker, reason: string): void {
+        if (this.worker !== worker || this.workerReady) return;
+        this.clearWorkerReadyTimeout();
+        this.worker = null;
+        this.workerReady = false;
+
+        void worker.terminate().catch((): void => undefined).finally((): void => {
+            if (this.isActive && process.platform === 'win32' && !this.cpuInitFallbackAttempted) {
+                this.cpuInitFallbackAttempted = true;
+                console.warn(`[LocalWhisperSTT] DirectML worker init failed (${reason}); retrying once on CPU.`);
+                try {
+                    this.startColdWorker(['cpu']);
+                } catch (err: any) {
+                    this.failWorkerInitialization(`CPU fallback could not start: ${err?.message ?? err}`);
+                }
+                return;
+            }
+            this.failWorkerInitialization(reason);
+        });
+    }
+
+    private failWorkerInitialization(reason: string): void {
+        this.clearWorkerReadyTimeout();
+        clearLoadSentinel(this.modelId);
+        if (this.slotRelease) { this.slotRelease(); this.slotRelease = null; }
+        this.pendingAudio.length = 0;
+        modelPreloader.recordLoadFailure(this.modelId);
+        if (this.isActive) {
+            this.emit('error', new Error(`Local Whisper failed to initialize: ${reason}`));
+        }
+    }
+
     private flushPending(): void {
         // Push the cached prompt to the worker FIRST so the queued transcribes
         // see the bias on their initial run (worker honors the latest cached
@@ -776,6 +854,7 @@ export class LocalWhisperSTT extends EventEmitter {
     }
 
     private beginWorkerTermination(w: Worker): void {
+        this.clearWorkerReadyTimeout();
         this.worker = null;
         this.workerReady = false;
         this.isDrainingFinals = false;

@@ -107,7 +107,7 @@ test('source: worker exit handler resets streaming state and emits an error', ()
   // 'exit' handler exists and resets in-flight streaming state.
   assert.match(
     source,
-    /this\.worker\.on\(\s*['"]exit['"]/,
+    /(?:this\.worker|worker)\.on\(\s*['"]exit['"]/,
     'worker.on("exit", …) handler must be present',
   );
   // Walk the exit handler body with a brace counter so nested blocks
@@ -214,7 +214,7 @@ test('behavioral: instance constructs without throwing when worker is dead', () 
  */
 function extractHandlerBody(source, eventName) {
   const re = new RegExp(
-    `this\\.worker\\.on\\(\\s*['"]${eventName}['"]\\s*,`,
+    `(?:this\\.worker|worker)\\.on\\(\\s*['"]${eventName}['"]\\s*,`,
   );
   const match = re.exec(source);
   if (!match) return null;

@@ -19,7 +19,7 @@ import { Worker } from 'worker_threads';
 import fs from 'fs';
 import { app } from 'electron';
 import path from 'path';
-import { buildWorkerInitMessage } from './inferenceConfig';
+import { buildWorkerInitMessage, WORKER_READY_TIMEOUT_MS } from './inferenceConfig';
 import { resolveWhisperWorkerPath } from './workerPathResolver';
 import { acquireOnnxSlot, hasEnoughMemoryForOnnxSession, getMinFreeGBForOnnxSession } from '../../utils/onnxThreadConfig';
 import {
@@ -104,6 +104,7 @@ class ModelPreloader {
     private loadingWorker: Worker | null = null;
     private pendingModelId: string | null = null;
     private loading = false;
+    private preloadReadyTimer: ReturnType<typeof setTimeout> | null = null;
     // modelId -> epoch ms expiry. A preload for a modelId whose entry is still
     // in the future is a no-op (avoids the same crash firing repeatedly during
     // a session that touches the same bad model). Persisted via the
@@ -144,6 +145,7 @@ class ModelPreloader {
 
         // Cancel any in-progress load for a different model
         if (this.loadingWorker) {
+            this.clearPreloadReadyTimer();
             this.loadingWorker.terminate();
             this.loadingWorker = null;
         }
@@ -174,8 +176,10 @@ class ModelPreloader {
         // function is wired into the worker's error/exit handlers below — the
         // slot stays held for the lifetime of the worker's session.
         let slotRelease: (() => void) | null = null;
+        let slotReleased = false;
         acquireOnnxSlot('high').then((release) => {
-            slotRelease = release;
+            if (slotReleased) release();
+            else slotRelease = release;
         }).catch(() => { /* should never reject */ });
 
         writeLoadSentinel(modelId);
@@ -184,6 +188,7 @@ class ModelPreloader {
         // Stash release on the worker object so takeWarmWorker() can hand it
         // off cleanly when LocalWhisperSTT picks up this warm worker.
         (w as any).__slotRelease = () => {
+            slotReleased = true;
             if (slotRelease) { slotRelease(); slotRelease = null; }
         };
         w.on('exit', (code) => {
@@ -193,6 +198,7 @@ class ModelPreloader {
                 this.recordFailure(modelId);
             }
             if (this.loadingWorker === w) {
+                this.clearPreloadReadyTimer();
                 this.loadingWorker = null;
                 this.pendingModelId = null;
                 this.loading = false;
@@ -202,7 +208,9 @@ class ModelPreloader {
         w.on('error', () => { (w as any).__slotRelease?.(); });
 
         w.on('message', (msg: any) => {
+            if (this.loadingWorker !== w) return;
             if (msg.type === 'ready') {
+                this.clearPreloadReadyTimer();
                 clearLoadSentinel(modelId);
                 console.log(`[ModelPreloader] Worker warm for ${modelId}`);
                 this.warmWorker = w;
@@ -211,6 +219,7 @@ class ModelPreloader {
                 this.pendingModelId = null;
                 this.loading = false;
             } else if (msg.type === 'error') {
+                this.clearPreloadReadyTimer();
                 console.warn(`[ModelPreloader] Worker init failed: ${msg.message}`);
                 this.recordFailure(modelId);
                 clearLoadSentinel(modelId);
@@ -222,14 +231,35 @@ class ModelPreloader {
         });
 
         w.on('error', (err) => {
+            if (this.loadingWorker !== w) return;
             console.warn('[ModelPreloader] Worker error:', err.message);
             this.recordFailure(modelId);
+            if (this.loadingWorker === w) this.clearPreloadReadyTimer();
             this.loadingWorker = null;
             this.pendingModelId = null;
             this.loading = false;
         });
 
         w.postMessage(buildWorkerInitMessage(modelId));
+        const timer = setTimeout(() => {
+            if (this.loadingWorker !== w) return;
+            this.clearPreloadReadyTimer();
+            console.warn(`[ModelPreloader] Worker did not become ready within ${WORKER_READY_TIMEOUT_MS}ms: ${modelId}`);
+            this.recordFailure(modelId);
+            clearLoadSentinel(modelId);
+            this.loadingWorker = null;
+            this.pendingModelId = null;
+            this.loading = false;
+            (w as any).__slotRelease?.();
+            w.terminate();
+        }, WORKER_READY_TIMEOUT_MS);
+        (timer as any).unref?.();
+        this.preloadReadyTimer = timer;
+    }
+
+    private clearPreloadReadyTimer(): void {
+        if (this.preloadReadyTimer) clearTimeout(this.preloadReadyTimer);
+        this.preloadReadyTimer = null;
     }
 
     private recordFailure(modelId: string): void {
@@ -304,6 +334,7 @@ class ModelPreloader {
     }
 
     terminate(): void {
+        this.clearPreloadReadyTimer();
         this.loadingWorker?.terminate();
         this.loadingWorker = null;
         this.warmWorker?.terminate();

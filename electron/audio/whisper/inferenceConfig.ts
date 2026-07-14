@@ -27,6 +27,11 @@ export interface InferenceConfig {
     dtype: string | Record<string, string>;
 }
 
+// A model load normally completes in a few seconds from the local cache. If
+// ONNX/DirectML never returns, keeping the worker and its ONNX gate slot alive
+// makes every later transcription wait forever instead of failing visibly.
+export const WORKER_READY_TIMEOUT_MS = 30_000;
+
 /**
  * Whisper-safe per-module dtype map. Applies to Whisper, Distil-Whisper, and
  * Moonshine — all three use the same encoder/decoder ONNX file naming.
@@ -86,7 +91,7 @@ function dtypeSizeFactor(dtype: string | Record<string, string>): number {
  * consistent. The cacheDir lookup is lazy (avoids importing electron from
  * this leaf module).
  */
-export function buildWorkerInitMessage(modelId: string): WorkerInitMessage {
+export function buildWorkerInitMessage(modelId: string, executionProvidersOverride?: string[]): WorkerInitMessage {
     // Late require — modelManager imports electron, which isn't available
     // when this module is first loaded in some contexts (test harnesses).
     const { getModelsDir, getModelSizeBytes, getModelExternalDataFormat } = require('./modelManager');
@@ -119,7 +124,7 @@ export function buildWorkerInitMessage(modelId: string): WorkerInitMessage {
         type: 'init',
         modelId,
         cacheDir: getModelsDir(),
-        executionProviders,
+        executionProviders: executionProvidersOverride ?? executionProviders,
         dtype,
         expectedBytes,
         useExternalDataFormat,

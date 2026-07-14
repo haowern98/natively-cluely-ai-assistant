@@ -174,8 +174,13 @@ parentPort.on('message', async (msg: any) => {
         const _path = require('path');
         const _orgName = String(msg.modelId).split('/');
         const _modelDir = _path.join(String(msg.cacheDir), _orgName[0] || '', _orgName[1] || '', 'onnx');
-        const _encName = typeof dtype === 'string' && dtype !== 'fp32' ? `encoder_model_${dtype}.onnx` : 'encoder_model.onnx';
-        const _decName = typeof dtype === 'string' && dtype !== 'fp32' ? `decoder_model_merged_${dtype}.onnx` : 'decoder_model_merged.onnx';
+        const dtypeForModelFile = (name: string) => typeof dtype === 'string' ? dtype : (dtype[name] ?? 'fp32');
+        const onnxName = (name: string) => {
+          const suffix: Record<string, string> = { fp32: '', fp16: '_fp16', int8: '_int8', uint8: '_uint8', q8: '_quantized', q4: '_q4', q4f16: '_q4f16', bnb4: '_bnb4' };
+          return `${name}${suffix[dtypeForModelFile(name)] ?? ''}.onnx`;
+        };
+        const _encName = onnxName('encoder_model');
+        const _decName = onnxName('decoder_model_merged');
         const _stat = (p: string) => { try { return _fs.statSync(p).size; } catch { return -1; } };
         let _ortVer = 'unknown';
         try { _ortVer = require('onnxruntime-node/package.json').version; } catch { /* bundled? */ }
