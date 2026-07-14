@@ -19,10 +19,6 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import {
-  mergeRollingTranscriptFinal,
-  mergeRollingTranscriptPartial,
-} from '../../electron/utils/rollingTranscriptState.ts';
 import { categorizeSttError } from '../lib/sttErrorMapper';
 
 import type { SkillSummary } from '../types/electron';
@@ -191,7 +187,6 @@ import { getModifierSymbol, isMac } from '../utils/platformUtils';
 import { DynamicActionBar } from './dynamic-actions/DynamicActionBar';
 import GlassEffectLayer from './ui/GlassEffectLayer';
 import ResizeToggle from './ui/ResizeToggle';
-import RollingTranscript from './ui/RollingTranscript';
 import TopPill from './ui/TopPill';
 
 // PERF: hoisted plugin arrays. ReactMarkdown receives `remarkPlugins` and
@@ -243,13 +238,26 @@ interface NativelyInterfaceProps {
 
 const buildConversationContextFromMessages = (items: Message[]): string =>
   items
-    .filter((m) => m.role !== 'user' || !m.hasScreenshot)
+    .filter((m) => m.role !== 'interviewer' && (m.role !== 'user' || !m.hasScreenshot))
     .map(
       (m) =>
         `${m.role === 'interviewer' ? 'Interviewer' : m.role === 'user' ? 'User' : 'Assistant'}: ${m.text}`,
     )
     .slice(-20)
     .join('\n');
+
+const INTERVIEWER_TRANSCRIPT_FINALIZE_MS = 3 * 60 * 1000;
+
+const appendInterviewerTranscriptText = (current: string, incoming: string): string => {
+  const chunk = incoming.trim();
+  if (!chunk) return current;
+  if (!current) return chunk;
+  const normalizedCurrent = current.toLowerCase();
+  const normalizedChunk = chunk.toLowerCase();
+  if (normalizedChunk.startsWith(normalizedCurrent)) return chunk;
+  if (normalizedCurrent.startsWith(normalizedChunk)) return current;
+  return `${current} ${chunk}`;
+};
 
 // PERF: HighlightedCode renders a single fenced code block. Hoisted to module
 // scope and wrapped in React.memo so a parent re-render does not re-tokenize
@@ -519,7 +527,7 @@ const MessageRow = React.memo(
                   ? 'overlay-text-primary font-normal'
                   : ''
               }
-              ${msg.role === 'interviewer' ? 'overlay-text-muted italic pl-0 text-[14px]' : ''}
+              ${msg.role === 'interviewer' ? `overlay-subtle-surface border rounded-[20px] rounded-tl-[4px] overlay-text-muted text-[14px] ${msg.isStreaming ? 'italic' : ''}` : ''}
             `}
             style={undefined}
           >
@@ -875,12 +883,9 @@ const NativelyInterface: React.FC<NativelyInterfaceProps> = ({
     answerPanelPinnedRef.current = answerPanelPinned;
   }, [answerPanelPinned]);
 
-  const [rollingTranscript, setRollingTranscript] = useState(''); // For interviewer rolling text bar
-  const [isInterviewerSpeaking, setIsInterviewerSpeaking] = useState(false); // Track if actively speaking
-  // Debounce partial STT ticks so answer/solution rows are not drowned in re-renders.
-  const rollingPartialDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingRollingPartialRef = useRef<string | null>(null);
-  const interviewerSpeakingRef = useRef(false);
+  const activeInterviewerTranscriptIdRef = useRef<string | null>(null);
+  const interviewerTranscriptTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wasProcessingRef = useRef(false);
   const pinAnswerPanelRef = useRef<() => void>(() => {});
   const [voiceInput, setVoiceInput] = useState(''); // Accumulated user voice input
   const voiceInputRef = useRef<string>(''); // Ref for capturing in async handlers
@@ -2213,11 +2218,10 @@ const NativelyInterface: React.FC<NativelyInterfaceProps> = ({
         cancelAnimationFrame(streamingCodeRafRef.current);
         streamingCodeRafRef.current = null;
       }
-      if (rollingPartialDebounceRef.current !== null) {
-        clearTimeout(rollingPartialDebounceRef.current);
-        rollingPartialDebounceRef.current = null;
+      if (interviewerTranscriptTimerRef.current !== null) {
+        clearTimeout(interviewerTranscriptTimerRef.current);
+        interviewerTranscriptTimerRef.current = null;
       }
-      pendingRollingPartialRef.current = null;
     };
   }, []);
   // ────────────────────────────────────────────────────────────────────────
@@ -2395,14 +2399,11 @@ const NativelyInterface: React.FC<NativelyInterfaceProps> = ({
       setManualTranscript('');
       setVoiceInput('');
       setIsProcessing(false);
-      if (rollingPartialDebounceRef.current !== null) {
-        clearTimeout(rollingPartialDebounceRef.current);
-        rollingPartialDebounceRef.current = null;
+      if (interviewerTranscriptTimerRef.current !== null) {
+        clearTimeout(interviewerTranscriptTimerRef.current);
+        interviewerTranscriptTimerRef.current = null;
       }
-      pendingRollingPartialRef.current = null;
-      setRollingTranscript('');
-      setIsInterviewerSpeaking(false);
-      interviewerSpeakingRef.current = false;
+      activeInterviewerTranscriptIdRef.current = null;
       // Reset STT status to 'awaiting-audio' on session reset. The previous
       // session's 'connected' state must not carry over into a new meeting
       // before we've verified live audio is flowing on the new pipeline.
@@ -2888,8 +2889,53 @@ const NativelyInterface: React.FC<NativelyInterfaceProps> = ({
   }, []);
   pinAnswerPanelRef.current = pinAnswerPanel;
 
+  const finalizeActiveInterviewerTranscript = useCallback(() => {
+    const id = activeInterviewerTranscriptIdRef.current;
+    if (!id) return;
+    activeInterviewerTranscriptIdRef.current = null;
+    if (interviewerTranscriptTimerRef.current !== null) {
+      clearTimeout(interviewerTranscriptTimerRef.current);
+      interviewerTranscriptTimerRef.current = null;
+    }
+    setMessages((prev) => prev.map((message) =>
+      message.id === id ? { ...message, isStreaming: false } : message,
+    ));
+  }, []);
+
+  const appendInterviewerTranscript = useCallback((text: string) => {
+    const chunk = text.trim();
+    if (!chunk) return;
+    const activeId = activeInterviewerTranscriptIdRef.current;
+    if (activeId) {
+      setMessages((prev) => prev.map((message) =>
+        message.id === activeId
+          ? { ...message, text: appendInterviewerTranscriptText(message.text, chunk) }
+          : message,
+      ));
+      return;
+    }
+
+    const id = genMessageId();
+    activeInterviewerTranscriptIdRef.current = id;
+    setMessages((prev) => [...prev, { id, role: 'interviewer', text: chunk, isStreaming: true }]);
+    const timer = setTimeout(finalizeActiveInterviewerTranscript, INTERVIEWER_TRANSCRIPT_FINALIZE_MS);
+    interviewerTranscriptTimerRef.current = timer;
+  }, [finalizeActiveInterviewerTranscript]);
+
+  useEffect(() => {
+    if (wasProcessingRef.current && !isProcessing) finalizeActiveInterviewerTranscript();
+    wasProcessingRef.current = isProcessing;
+  }, [isProcessing, finalizeActiveInterviewerTranscript]);
+
+  useEffect(() => () => {
+    if (interviewerTranscriptTimerRef.current !== null) {
+      clearTimeout(interviewerTranscriptTimerRef.current);
+    }
+  }, []);
+
   const prepareIntelligenceStreamPlaceholder = useCallback(
     (intent: string) => {
+      finalizeActiveInterviewerTranscript();
       flushToken();
       tokenBufRef.current.intent = '';
       tokenBufRef.current.text = '';
@@ -2916,7 +2962,7 @@ const NativelyInterface: React.FC<NativelyInterfaceProps> = ({
         prepareIntelligenceStreamPlaceholderMessages(prev, intent, placeholderId),
       );
     },
-    [flushToken, pinAnswerPanel],
+    [finalizeActiveInterviewerTranscript, flushToken, pinAnswerPanel],
   );
 
   const displayMessages = useMemo(
@@ -2924,32 +2970,6 @@ const NativelyInterface: React.FC<NativelyInterfaceProps> = ({
     [messages],
   );
   // ──────────────────────────────────────────────────────────────────────────
-
-  const applyRollingPartialPreview = useCallback((partialText: string) => {
-    pendingRollingPartialRef.current = partialText;
-    if (rollingPartialDebounceRef.current !== null) {
-      clearTimeout(rollingPartialDebounceRef.current);
-    }
-    rollingPartialDebounceRef.current = setTimeout(() => {
-      rollingPartialDebounceRef.current = null;
-      const text = pendingRollingPartialRef.current;
-      pendingRollingPartialRef.current = null;
-      if (text == null) return;
-      setRollingTranscript((prev) => mergeRollingTranscriptPartial(prev, text));
-    }, 80);
-  }, []);
-
-  const flushRollingPartialPreview = useCallback(() => {
-    if (rollingPartialDebounceRef.current !== null) {
-      clearTimeout(rollingPartialDebounceRef.current);
-      rollingPartialDebounceRef.current = null;
-    }
-    const text = pendingRollingPartialRef.current;
-    pendingRollingPartialRef.current = null;
-    if (text != null) {
-      setRollingTranscript((prev) => mergeRollingTranscriptPartial(prev, text));
-    }
-  }, []);
 
   // Connect to Native Audio Backend — deps must NOT include isExpanded (see clarify effect).
   useEffect(() => {
@@ -3008,24 +3028,7 @@ const NativelyInterface: React.FC<NativelyInterfaceProps> = ({
           return; // Safety check for any other speaker types
         }
 
-        // Route to rolling transcript bar — partials debounced; finals commit immediately.
-        if (!transcript.final) {
-          if (!interviewerSpeakingRef.current) {
-            interviewerSpeakingRef.current = true;
-            setIsInterviewerSpeaking(true);
-          }
-          applyRollingPartialPreview(transcript.text);
-          return;
-        }
-
-        flushRollingPartialPreview();
-        interviewerSpeakingRef.current = false;
-        setIsInterviewerSpeaking(false);
-        setRollingTranscript((prev) => mergeRollingTranscriptFinal(prev, transcript.text));
-
-        setTimeout(() => {
-          setIsInterviewerSpeaking(false);
-        }, 3000);
+        appendInterviewerTranscript(transcript.text);
       }),
     );
 
@@ -3330,13 +3333,9 @@ const NativelyInterface: React.FC<NativelyInterfaceProps> = ({
       }),
     );
     return () => {
-      if (rollingPartialDebounceRef.current !== null) {
-        clearTimeout(rollingPartialDebounceRef.current);
-        rollingPartialDebounceRef.current = null;
-      }
       cleanups.forEach((fn) => fn());
     };
-  }, [queueToken, flushToken, applyRollingPartialPreview, flushRollingPartialPreview, pinAnswerPanel, finalizeStreamingByIntent, prepareIntelligenceStreamPlaceholder]);
+  }, [queueToken, flushToken, appendInterviewerTranscript, pinAnswerPanel, finalizeStreamingByIntent, prepareIntelligenceStreamPlaceholder]);
 
   // Stable mount-only effect for screenshot listeners.
   // These MUST NOT be inside the [isExpanded] effect — when a screenshot is
@@ -6031,28 +6030,6 @@ Provide only the answer, nothing else.`;
                 }}
               />
 
-              {/* Rolling Transcript Bar — live transcript + on-demand diagnostics
-                  for hard failures. Reconnecting/awaiting-audio status is owned by
-                  the top status pill, so the bar no longer mounts for those (which
-                  also avoids an empty bar / duplicated status text). */}
-              {showTranscript && rollingTranscript ? (
-                <RollingTranscript
-                  text={rollingTranscript}
-                  isActive={isInterviewerSpeaking}
-                  surfaceStyle={appearance.transcriptStyle}
-                  interviewerChannel={{
-                    status: interviewerSttIndicatorStatus,
-                    error: interviewerSttIndicatorError,
-                    provider: sttInterviewerProvider,
-                  }}
-                  microphoneChannel={{
-                    status: sttUserStatus,
-                    error: sttUserError,
-                    provider: sttUserProvider,
-                  }}
-                />
-              ) : null}
-
               {/* Chat History - Only show if there are messages OR active states */}
               {showAnswerPanel && (
                 <motion.div
@@ -6077,16 +6054,18 @@ Provide only the answer, nothing else.`;
                                         so a setMessages on the streaming row does NOT
                                         re-render every prior message — bailout fires on
                                         identity equality (msg, theme, callbacks). */}
-                  {displayMessages.map((msg: Message) => (
-                    <MessageRow
-                      key={msg.id}
-                      msg={msg}
-                      isLightTheme={isLightTheme}
-                      appearance={appearance}
-                      onCopy={handleCopy}
-                      renderMessageText={renderMessageText}
-                    />
-                  ))}
+                  {displayMessages.map((msg: Message) =>
+                    (showTranscript || msg.role !== 'interviewer') && (
+                      <MessageRow
+                        key={msg.id}
+                        msg={msg}
+                        isLightTheme={isLightTheme}
+                        appearance={appearance}
+                        onCopy={handleCopy}
+                        renderMessageText={renderMessageText}
+                      />
+                    ),
+                  )}
 
                   {/* Active Recording State with Live Transcription */}
                   {isManualRecording && (
@@ -6163,7 +6142,7 @@ Provide only the answer, nothing else.`;
 
               {/* Quick Actions - Minimal & Clean */}
               <div
-                className={`flex flex-nowrap justify-center items-center gap-1.5 px-4 pb-3 overflow-x-hidden ${rollingTranscript && showTranscript ? 'pt-1' : 'pt-3'}`}
+                className="flex flex-nowrap justify-center items-center gap-1.5 px-4 pb-3 pt-3 overflow-x-hidden"
               >
                 <button
                   onClick={handleWhatToSay}
