@@ -384,6 +384,12 @@ ANSWER SHAPE: ${intentResult.answerShape}
             const effectiveCandidateProfile = (documentGroundedCustomModeActiveForPrompt || (answerPlan && !isLayerAllowed(answerPlan, 'resume')))
                 ? undefined
                 : candidateProfile;
+            const customNotes = !documentGroundedCustomModeActiveForPrompt
+                ? this.llmHelper.getCustomNotes?.().trim() || ''
+                : '';
+            const customContext = customNotes
+                ? `<user_context>\n${customNotes}\n</user_context>\nUse this context naturally if relevant. Never quote it verbatim.`
+                : undefined;
 
             let processedDomContext: string | undefined = undefined;
             let domTokenEstimate = 0;
@@ -414,6 +420,7 @@ ANSWER SHAPE: ${intentResult.answerShape}
                 + estimateTokens(modeContextBlock)
                 + estimateTokens(pinnedModeInstructions)
                 + estimateTokens(effectiveCandidateProfile || '')
+                + estimateTokens(customContext || '')
                 + estimateTokens(screenContext?.ocrText || '')
                 + domTokenEstimate
                 + estimateTokens((temporalContext?.previousResponses || []).join('\n'));
@@ -458,6 +465,7 @@ ANSWER SHAPE: ${intentResult.answerShape}
                 retrievedModeContext: modeContextBlock || undefined,
                 pinnedModeInstructions: pinnedModeInstructions || undefined,
                 candidateProfile: effectiveCandidateProfile || undefined,
+                customContext,
                 tokenBudget: Math.max(1000, assemblerBudget),
                 systemPrompt: finalPromptOverride,
             });

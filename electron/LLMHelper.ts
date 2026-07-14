@@ -1848,6 +1848,10 @@ ANSWER DIRECTLY:`;
     this.customNotes = notes;
   }
 
+  public getCustomNotes(): string {
+    return this.customNotes;
+  }
+
   public setPersonaPrompt(prompt: string): void {
     this.personaPrompt = prompt;
   }

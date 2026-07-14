@@ -18,10 +18,11 @@ const modPath = path.resolve(__dirname, '../../../dist-electron/electron/llm/Wha
 const { WhatToAnswerLLM } = await import(pathToFileURL(modPath).href);
 
 // Stub LLMHelper: echo the assembled userMessage so we can assert its contents.
-function makeStubHelper() {
+function makeStubHelper(customNotes = '') {
   return {
     getPromptTier: () => 'tiny',
     getCapabilities: () => ({ outputBudgetTokens: 1000 }),
+    getCustomNotes: () => customNotes,
     fitContextForCurrentModel: (t) => t,
     canUseLocalFallback: async () => false,
     async *streamChat(userMessage) {
@@ -73,5 +74,14 @@ describe('WhatToAnswerLLM candidate-profile grounding', () => {
       '<candidate_identity_fact>\nYou are Jordan Rivera.\n</candidate_identity_fact>',
     ));
     assert.match(out, /Jordan Rivera/);
+  });
+
+  test('saved custom context is injected into the provider prompt', async () => {
+    const llm = new WhatToAnswerLLM(makeStubHelper('Speak as the candidate. Do not give coaching advice.'), stubModes);
+    const out = await collect(llm.generateStream(
+      '[INTERVIEWER]: Why did you choose this major?',
+      undefined, { intent: 'general', answerShape: 'x' },
+    ));
+    assert.match(out, /Speak as the candidate\. Do not give coaching advice\./);
   });
 });
