@@ -894,6 +894,7 @@ export const SOLVE_CODE_PROMPT = `
    <solution_rules>
    - Detect the programming language from the screenshot; preserve it. If no code language is visible, use the language named in the problem, otherwise Python.
    - Start with one complete fenced code block using that language. Include imports and a callable solution in the format requested by the problem.
+   - Comment all meaningful logic and non-obvious steps. Only omit comments for truly trivial syntax, such as imports or direct declarations.
    - After the code, give a brief approach and exact time and space complexity.
    - Do not return a partial snippet, a code-review hint, or a spoken script.
    </solution_rules>

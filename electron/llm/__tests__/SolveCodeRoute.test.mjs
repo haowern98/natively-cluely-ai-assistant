@@ -26,6 +26,7 @@ test('Solve Code is an isolated full-solution route', () => {
 
 test('Solve Code prompt returns code and treats transcript as noisy context', () => {
   const prompts = read('electron/llm/prompts.ts');
+  const tinyPrompts = read('electron/llm/tinyPrompts.ts');
   const solveCodeLlm = read('electron/llm/SolveCodeLLM.ts');
   const solveCodeLlmPath = path.join(root, 'electron/llm/SolveCodeLLM.ts');
 
@@ -35,5 +36,7 @@ test('Solve Code prompt returns code and treats transcript as noisy context', ()
   assert.match(prompts, /transcript.*noisy|noisy.*transcript/i, 'prompt must tell the model that STT can be wrong');
   assert.match(prompts, /non-coding|non coding/i, 'prompt must filter irrelevant transcript chatter');
   assert.match(prompts, /screenshot.*problem statement.*transcript|problem statement.*transcript/i, 'prompt must establish coding-context priority');
+  assert.match(prompts, /comment all meaningful.*only.*trivial/i, 'normal Solve Code prompt must comment all but trivial code');
+  assert.match(tinyPrompts, /comment all meaningful.*only.*trivial/i, 'tiny Solve Code prompt must comment all but trivial code');
   assert.doesNotMatch(solveCodeLlm, /doesn't support image input/, 'Solve Code must delegate attached images to streamChat instead of rejecting the signed-in Codex route locally');
 });

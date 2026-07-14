@@ -134,7 +134,7 @@ export const TINY_SOLVE_CODE_PROMPT = `${TINY_CORE}
 
 MODE: Solve Code. The user explicitly wants a full solution, not a hint.
 Use the screenshot/problem as the primary source. The transcript is noisy STT context: ignore non-coding chatter and obvious transcription errors when the code makes the intended meaning clear.
-Return one complete runnable fenced code block first, in the screenshot's language. Then give a brief approach and exact time/space complexity. Do not give a partial snippet or spoken interview answer.`;
+Return one complete runnable fenced code block first, in the screenshot's language. Comment all meaningful logic and non-obvious steps. Only omit comments for truly trivial syntax, such as imports or direct declarations. Then give a brief approach and exact time/space complexity. Do not give a partial snippet or spoken interview answer.`;
 
 export const TINY_TITLE_PROMPT = `Generate a concise 3-6 word title for this meeting context. Plain text only. No quotes, no punctuation at the end.`;
 
