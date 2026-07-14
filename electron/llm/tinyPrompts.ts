@@ -130,6 +130,12 @@ MODE: Code hint. The user has shared a coding problem (screenshot or text). Outp
 3. One first-person sentence dry-running a small input.
 4. Time and space complexity, one bullet each.`;
 
+export const TINY_SOLVE_CODE_PROMPT = `${TINY_CORE}
+
+MODE: Solve Code. The user explicitly wants a full solution, not a hint.
+Use the screenshot/problem as the primary source. The transcript is noisy STT context: ignore non-coding chatter and obvious transcription errors when the code makes the intended meaning clear.
+Return one complete runnable fenced code block first, in the screenshot's language. Then give a brief approach and exact time/space complexity. Do not give a partial snippet or spoken interview answer.`;
+
 export const TINY_TITLE_PROMPT = `Generate a concise 3-6 word title for this meeting context. Plain text only. No quotes, no punctuation at the end.`;
 
 export const TINY_SUMMARY_JSON_PROMPT = `Convert this conversation into concise meeting notes. Return ONLY valid JSON with this shape:
@@ -266,5 +272,5 @@ export const TINY_PROMPTS_SET: ReadonlySet<string> = new Set([
   TINY_SYSTEM_PROMPT, TINY_ANSWER_PROMPT, TINY_WHAT_TO_ANSWER_PROMPT,
   TINY_ASSIST_PROMPT, TINY_RECAP_PROMPT, TINY_FOLLOWUP_PROMPT,
   TINY_FOLLOW_UP_QUESTIONS_PROMPT, TINY_BRAINSTORM_PROMPT,
-  TINY_CLARIFY_PROMPT, TINY_CODE_HINT_PROMPT,
+  TINY_CLARIFY_PROMPT, TINY_CODE_HINT_PROMPT, TINY_SOLVE_CODE_PROMPT,
 ]);

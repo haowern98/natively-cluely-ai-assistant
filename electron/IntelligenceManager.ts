@@ -189,6 +189,10 @@ export class IntelligenceManager extends EventEmitter {
         return this.engine.runCodeHint(imagePaths, problemStatement);
     }
 
+    async runSolveCode(imagePaths?: string[], problemStatement?: string): Promise<string | null> {
+        return this.engine.runSolveCode(imagePaths, problemStatement);
+    }
+
     setCodingQuestion(question: string, source: 'screenshot' | 'transcript'): void {
         this.session.setCodingQuestion(question, source);
     }

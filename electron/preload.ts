@@ -1603,6 +1603,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   generateClarify: () => ipcRenderer.invoke('generate-clarify'),
   generateCodeHint: (imagePaths?: string[], problemStatement?: string) =>
     ipcRenderer.invoke('generate-code-hint', imagePaths, problemStatement),
+  generateSolveCode: (imagePaths?: string[], problemStatement?: string) =>
+    ipcRenderer.invoke('generate-solve-code', imagePaths, problemStatement),
   generateBrainstorm: (imagePaths?: string[], problemStatement?: string) =>
     ipcRenderer.invoke('generate-brainstorm', imagePaths, problemStatement),
   generateFollowUp: (intent: string, userRequest?: string) =>

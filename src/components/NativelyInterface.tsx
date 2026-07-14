@@ -3684,6 +3684,48 @@ const NativelyInterface: React.FC<NativelyInterfaceProps> = ({
     }
   };
 
+  // Solve Code is intentionally separate from Code Hint and What to answer.
+  // It is an explicit full-solution request, so existing spoken-answer and
+  // short-review actions never change their output contracts.
+  const handleSolveCode = async () => {
+    if (!tryBeginOverlayAction('solve_code')) return;
+    setIsExpanded(true);
+    setIsProcessing(true);
+    pinAnswerPanel();
+
+    const currentAttachments = attachedContext;
+    if (currentAttachments.length > 0) {
+      setAttachedContext([]);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: genMessageId(),
+          role: 'user',
+          text: 'Solve this coding problem',
+          hasScreenshot: true,
+          screenshotPreview: currentAttachments[0].preview,
+        },
+      ]);
+      setTimeout(() => {
+        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      }, 50);
+    }
+
+    try {
+      await window.electronAPI.generateSolveCode(
+        currentAttachments.length > 0 ? currentAttachments.map((s) => s.path) : undefined,
+      );
+    } catch (err) {
+      setMessages((prev) => [
+        ...prev,
+        { id: genMessageId(), role: 'system', text: `Error: ${err}` },
+      ]);
+    } finally {
+      endOverlayAction('solve_code');
+      setIsProcessing(false);
+    }
+  };
+
   const handleBrainstorm = async () => {
     if (!tryBeginOverlayAction('brainstorm')) return;
     setIsExpanded(true);
@@ -6129,6 +6171,13 @@ Provide only the answer, nothing else.`;
                   style={appearance.chipStyle}
                 >
                   <Pencil className="w-3 h-3 opacity-70" /> What to answer?
+                </button>
+                <button
+                  onClick={handleSolveCode}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-medium border transition-all active:scale-95 duration-200 interaction-base interaction-press whitespace-nowrap shrink-0 ${quickActionClass}`}
+                  style={appearance.chipStyle}
+                >
+                  <Code className="w-3 h-3 opacity-70" /> Solve Code
                 </button>
                 <button
                   onClick={handleClarify}

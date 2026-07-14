@@ -6,6 +6,7 @@ export { AssistLLM } from "./AssistLLM";
 export { BrainstormLLM } from "./BrainstormLLM";
 export { ClarifyLLM } from "./ClarifyLLM";
 export { CodeHintLLM } from "./CodeHintLLM";
+export { SolveCodeLLM } from "./SolveCodeLLM";
 export { FollowUpLLM } from "./FollowUpLLM";
 export { FollowUpQuestionsLLM } from "./FollowUpQuestionsLLM";
 export { RecapLLM } from "./RecapLLM";
@@ -119,6 +120,8 @@ export {
     GROQ_FOLLOWUP_EMAIL_PROMPT,
     CODE_HINT_PROMPT,
     buildCodeHintMessage,
+    SOLVE_CODE_PROMPT,
+    buildSolveCodeMessage,
     BRAINSTORM_MODE_PROMPT
 } from "./prompts";
 export {
@@ -133,6 +136,7 @@ export {
     TINY_BRAINSTORM_PROMPT,
     TINY_CLARIFY_PROMPT,
     TINY_CODE_HINT_PROMPT,
+    TINY_SOLVE_CODE_PROMPT,
     TINY_TITLE_PROMPT,
     TINY_SUMMARY_JSON_PROMPT,
     TINY_FOLLOWUP_EMAIL_PROMPT,

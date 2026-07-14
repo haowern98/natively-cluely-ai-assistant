@@ -6,7 +6,7 @@ import { EventEmitter } from 'events';
 import { LLMHelper } from './LLMHelper';
 import { SessionTracker, TranscriptSegment, SuggestionTrigger, ContextItem } from './SessionTracker';
 import {
-    AnswerLLM, AssistLLM, BrainstormLLM, ClarifyLLM, CodeHintLLM, FollowUpLLM, RecapLLM,
+    AnswerLLM, AssistLLM, BrainstormLLM, ClarifyLLM, CodeHintLLM, SolveCodeLLM, FollowUpLLM, RecapLLM,
     FollowUpQuestionsLLM, WhatToAnswerLLM,
     prepareTranscriptForWhatToAnswer, buildTemporalContext,
     AssistantResponse as LLMAssistantResponse, classifyIntent, planNextAssistantAction, PlannerDecision,
@@ -44,7 +44,7 @@ import { LiveTranscriptBrain } from './intelligence/LiveTranscriptBrain';
 import { recordAttribution } from './intelligence/IntelligenceAttribution';
 
 // Mode types
-export type IntelligenceMode = 'idle' | 'assist' | 'what_to_say' | 'follow_up' | 'recap' | 'clarify' | 'manual' | 'follow_up_questions' | 'code_hint' | 'brainstorm';
+export type IntelligenceMode = 'idle' | 'assist' | 'what_to_say' | 'follow_up' | 'recap' | 'clarify' | 'manual' | 'follow_up_questions' | 'code_hint' | 'solve_code' | 'brainstorm';
 
 /**
  * Bound an optional-enrichment promise by a wall-clock budget. If the work
@@ -157,6 +157,7 @@ export class IntelligenceEngine extends EventEmitter {
     private followUpQuestionsLLM: FollowUpQuestionsLLM | null = null;
     private whatToAnswerLLM: WhatToAnswerLLM | null = null;
     private codeHintLLM: CodeHintLLM | null = null;
+    private solveCodeLLM: SolveCodeLLM | null = null;
     private brainstormLLM: BrainstormLLM | null = null;
 
     // Concurrency tracking
@@ -321,6 +322,7 @@ export class IntelligenceEngine extends EventEmitter {
         this.followUpQuestionsLLM = new FollowUpQuestionsLLM(this.llmHelper);
         this.whatToAnswerLLM = new WhatToAnswerLLM(this.llmHelper);
         this.codeHintLLM = new CodeHintLLM(this.llmHelper);
+        this.solveCodeLLM = new SolveCodeLLM(this.llmHelper);
         this.brainstormLLM = new BrainstormLLM(this.llmHelper);
 
         // Sync RecapLLM reference to SessionTracker for epoch compaction
@@ -2503,6 +2505,67 @@ export class IntelligenceEngine extends EventEmitter {
 
         } catch (error) {
             this.emit('error', error as Error, 'code_hint');
+            this.setMode('idle');
+            return null;
+        }
+    }
+
+    async runSolveCode(imagePaths?: string[], problemStatement?: string): Promise<string | null> {
+        if (this.assistCancellationToken) {
+            this.assistCancellationToken.abort();
+            this.assistCancellationToken = null;
+        }
+
+        this.setMode('solve_code');
+
+        try {
+            if (!this.solveCodeLLM) {
+                this.setMode('idle');
+                return 'Please configure your API Keys in Settings to use this feature.';
+            }
+
+            const sessionQuestion = this.session.getDetectedCodingQuestion();
+            const questionContext = problemStatement ?? sessionQuestion.question ?? null;
+            const questionSource = problemStatement ? 'screenshot' : sessionQuestion.source;
+            // Solve Code intentionally keeps the transcript even with a detected question:
+            // STT is secondary, noisy evidence that can resolve visible code context.
+            const transcriptContext = this.session.getFormattedContext(180);
+
+            const generationId = ++this.currentGenerationId;
+            let fullSolution = '';
+            const stream = this.solveCodeLLM.generateStream(
+                imagePaths,
+                questionContext ?? undefined,
+                questionSource,
+                transcriptContext || undefined,
+            );
+
+            for await (const token of stream) {
+                if (this.currentGenerationId !== generationId) {
+                    await stream.return(undefined);
+                    this.setMode('idle');
+                    return null;
+                }
+                this.emit('suggested_answer_token', token, 'Solve Code', 1.0);
+                fullSolution += token;
+            }
+
+            if (!fullSolution || fullSolution.trim().length < 5) {
+                fullSolution = "I couldn't determine a complete coding solution from the available screenshot and context.";
+            }
+
+            this.session.addAssistantMessage(fullSolution);
+            this.session.pushUsage({
+                type: 'assist',
+                timestamp: Date.now(),
+                question: 'Solve Code',
+                answer: fullSolution,
+            });
+            this.emit('suggested_answer', fullSolution, 'Solve Code', 1.0);
+            this.setMode('idle');
+            return fullSolution;
+        } catch (error) {
+            this.emit('error', error as Error, 'solve_code');
             this.setMode('idle');
             return null;
         }

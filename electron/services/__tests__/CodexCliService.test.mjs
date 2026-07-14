@@ -770,3 +770,32 @@ test('stream(): source uses resetDeadline() on each yielded delta — idle-timer
     'resetDeadline() must be called inside the for-await loop body — not outside it');
 });
 
+test('buildRequestBody: includes each image path as a Responses input_image data URL', async () => {
+  const imagePath = path.resolve(__dirname, '../../../assets/icon.png');
+  const body = await CodexCliService.buildRequestBody({
+    prompt: 'What is shown?',
+    model: 'gpt-5.5',
+    timeoutMs: 1_000,
+    imagePaths: [imagePath],
+  });
+  const content = body.input[0].content;
+
+  assert.deepEqual(content[0], { type: 'input_text', text: 'What is shown?' });
+  assert.equal(content[1]?.type, 'input_image');
+  assert.equal(
+    content[1]?.image_url,
+    `data:image/png;base64,${fs.readFileSync(imagePath).toString('base64')}`,
+  );
+});
+
+test('streamVisionWithFallback: selected Codex routes screenshots through the Codex transport', () => {
+  const source = fs.readFileSync(
+    path.resolve(__dirname, '../../../electron/LLMHelper.ts'),
+    'utf8',
+  );
+  const visionStart = source.indexOf('private async *streamVisionWithFallback(');
+  const visionBody = source.slice(visionStart, source.indexOf('// Local providers', visionStart));
+
+  assert.match(visionBody, /isCodexCliModel\(this\.currentModelId\).*isCodexAvailable\(\)/s);
+  assert.match(visionBody, /streamWithCodexCli\(userContent, systemPrompt, false, imagePaths, sig\)/);
+});

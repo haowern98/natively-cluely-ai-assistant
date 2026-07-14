@@ -7050,6 +7050,50 @@ export function initializeIpcHandlers(appState: AppState): void {
     }
   });
 
+  safeHandle('generate-solve-code', async (_, imagePaths?: string[], problemStatement?: string) => {
+    try {
+      const screenshotQueue = appState.getScreenshotQueue();
+      const resolvedImagePaths: string[] =
+        imagePaths && imagePaths.length > 0 ? imagePaths : screenshotQueue;
+
+      if (imagePaths && imagePaths.length > 0) {
+        const { app } = require('electron');
+        const { validateImagePath } = require('./utils/curlUtils');
+        const userDataDir = app.getPath('userData');
+
+        for (const imagePath of imagePaths) {
+          const validation = validateImagePath(imagePath, userDataDir);
+          if (!validation.isValid) {
+            console.warn(`[IPC] generate-solve-code: invalid image path rejected: ${validation.reason}`);
+            return { error: `Invalid image path: ${validation.reason}`, solution: null };
+          }
+        }
+      }
+
+      const optimizedPaths = await optimizeImagesForVision(
+        resolvedImagePaths,
+        'generate-solve-code',
+        'technical',
+      );
+      const solution = await appState.getIntelligenceManager().runSolveCode(
+        optimizedPaths.length > 0 ? optimizedPaths : undefined,
+        problemStatement,
+      );
+      if (solution) {
+        try {
+          PhoneMirrorService.getInstance().publishAssistantMessage(
+            crypto.randomUUID(),
+            solution,
+            'Solve Code',
+          );
+        } catch (_) {}
+      }
+      return { solution };
+    } catch (error: any) {
+      throw error;
+    }
+  });
+
   safeHandle('generate-brainstorm', async (_, imagePaths?: string[], problemStatement?: string) => {
     try {
       // If no explicit images were passed from the frontend, fall back to the
