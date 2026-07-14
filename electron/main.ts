@@ -1524,6 +1524,7 @@ export class AppState {
           actionId === 'chat:followUp' ||
           actionId === 'chat:answer' ||
           actionId === 'chat:codeHint' ||
+          actionId === 'chat:solveCode' ||
           actionId === 'chat:brainstorm' ||
           actionId === 'chat:dynamicAction4' ||
           actionId === 'chat:scrollUp' ||
@@ -1537,6 +1538,7 @@ export class AppState {
             'chat:followUp': 'followUp',
             'chat:answer': 'answer',
             'chat:codeHint': 'codeHint',
+            'chat:solveCode': 'solveCode',
             'chat:brainstorm': 'brainstorm',
             'chat:dynamicAction4': 'dynamicAction4',
             'chat:scrollUp': 'scrollUp',

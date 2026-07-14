@@ -11,6 +11,7 @@ export interface ShortcutConfig {
     dynamicAction4: string[];
     answer: string[];
     codeHint: string[];
+    solveCode: string[];
     brainstorm: string[];
     shorten: string[];
     recap: string[];
@@ -46,6 +47,7 @@ function buildDefaultShortcuts(): ShortcutConfig {
         followUp: [mod, '4'],
         answer: [mod, '5'],
         codeHint: [mod, '6'],
+        solveCode: [mod, shift, 'S'],
         brainstorm: [mod, '7'],
         shorten: [],
         recap: [],
@@ -104,6 +106,7 @@ export const useShortcuts = () => {
                 else if (kb.id === 'chat:dynamicAction4') newShortcuts.dynamicAction4 = keys;
                 else if (kb.id === 'chat:answer') newShortcuts.answer = keys;
                 else if (kb.id === 'chat:codeHint') newShortcuts.codeHint = keys;
+                else if (kb.id === 'chat:solveCode') newShortcuts.solveCode = keys;
                 else if (kb.id === 'chat:brainstorm') newShortcuts.brainstorm = keys;
                 else if (kb.id === 'chat:shorten') newShortcuts.shorten = keys;
                 else if (kb.id === 'chat:recap') newShortcuts.recap = keys;
@@ -171,6 +174,7 @@ export const useShortcuts = () => {
             case 'dynamicAction4': backendId = 'chat:dynamicAction4'; break;
             case 'answer': backendId = 'chat:answer'; break;
             case 'codeHint': backendId = 'chat:codeHint'; break;
+            case 'solveCode': backendId = 'chat:solveCode'; break;
             case 'brainstorm': backendId = 'chat:brainstorm'; break;
             case 'shorten': backendId = 'chat:shorten'; break;
             case 'recap': backendId = 'chat:recap'; break;

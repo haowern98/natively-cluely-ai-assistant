@@ -4735,6 +4735,7 @@ Provide only the answer, nothing else.`;
     handleAnswerNow,
     handleClarify,
     handleCodeHint,
+    handleSolveCode,
     handleBrainstorm,
   });
 
@@ -4747,6 +4748,7 @@ Provide only the answer, nothing else.`;
     handleAnswerNow,
     handleClarify,
     handleCodeHint,
+    handleSolveCode,
     handleBrainstorm,
   };
 
@@ -4851,6 +4853,7 @@ Provide only the answer, nothing else.`;
         handleAnswerNow,
         handleClarify,
         handleCodeHint,
+        handleSolveCode,
         handleBrainstorm,
       } = handlersRef.current;
 
@@ -4877,6 +4880,9 @@ Provide only the answer, nothing else.`;
       } else if (isShortcutPressed(e, 'codeHint')) {
         e.preventDefault();
         handleCodeHint();
+      } else if (isShortcutPressed(e, 'solveCode')) {
+        e.preventDefault();
+        handleSolveCode();
       } else if (isShortcutPressed(e, 'brainstorm')) {
         e.preventDefault();
         handleBrainstorm();
@@ -5232,6 +5238,7 @@ Provide only the answer, nothing else.`;
       } else if (action === 'answer') handlers.handleAnswerNow();
       else if (action === 'clarify') handlers.handleClarify();
       else if (action === 'codeHint') handlers.handleCodeHint();
+      else if (action === 'solveCode') handlers.handleSolveCode();
       else if (action === 'brainstorm') handlers.handleBrainstorm();
       else if (action === 'scrollUp') inertialScrollRef.current?.kick('vert', -1);
       else if (action === 'scrollDown') inertialScrollRef.current?.kick('vert', 1);
