@@ -2160,6 +2160,21 @@ export class AppState {
         }
 
         console.log('[AppState] KnowledgeOrchestrator initialized');
+      } else if (sqliteDb) {
+        const { LocalProfileService } = require('./services/LocalProfileService');
+        this.knowledgeOrchestrator = new LocalProfileService(db);
+        const llmHelper = this.processingHelper.getLLMHelper();
+        llmHelper.setKnowledgeOrchestrator(this.knowledgeOrchestrator);
+
+        const sm = SettingsManager.getInstance();
+        if (sm.get('knowledgeMode')) this.knowledgeOrchestrator.setKnowledgeMode(true);
+
+        const savedNotes = DatabaseManager.getInstance().getCustomNotes();
+        if (savedNotes) llmHelper.setCustomNotes(savedNotes);
+        const savedPersona = DatabaseManager.getInstance().getPersona();
+        if (savedPersona) llmHelper.setPersonaPrompt(savedPersona);
+
+        console.log('[AppState] Local Profile service initialized');
       }
     } catch (error) {
       console.error('[AppState] Failed to initialize KnowledgeOrchestrator:', error);

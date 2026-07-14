@@ -690,8 +690,8 @@ export function ProfileIntelligenceSettings({ onClose }: { onClose: () => void }
     };
 
     const visibleNav = NAV_ITEMS.filter(n => {
-        if (n.id === 'company') return !!(profileData?.hasActiveJD && profileData?.activeJD?.company);
-        if (n.id === 'negotiation') return !!(profileData?.hasActiveJD);
+        if (n.id === 'company') return hasProfileAccess && !!(profileData?.hasActiveJD && profileData?.activeJD?.company);
+        if (n.id === 'negotiation') return hasProfileAccess && !!(profileData?.hasActiveJD);
         return true;
     });
 
@@ -787,14 +787,12 @@ export function ProfileIntelligenceSettings({ onClose }: { onClose: () => void }
     // ─────────────────────────────────────────────────────────────────────────
 
     const renderIdentity = () => {
-        const isActive = profileStatus.profileMode && hasProfileAccess;
-        const isDisabled = !profileStatus.hasProfile || !hasProfileAccess;
         return (
         <>
             {/* Persona Engine toggle card */}
             <div
                 className="pi-toggle-card"
-                data-on={isActive ? 'true' : 'false'}
+                data-on={profileStatus.profileMode ? 'true' : 'false'}
                 style={{ marginBottom: 20 }}
             >
                 <div>
@@ -807,10 +805,10 @@ export function ProfileIntelligenceSettings({ onClose }: { onClose: () => void }
                 </div>
                 <div
                     className="pi-toggle-track"
-                    data-checked={profileStatus.profileMode && hasProfileAccess ? 'true' : 'false'}
-                    data-disabled={(!profileStatus.hasProfile || !hasProfileAccess) ? 'true' : 'false'}
+                    data-checked={profileStatus.profileMode ? 'true' : 'false'}
+                    data-disabled={!profileStatus.hasProfile ? 'true' : 'false'}
                     onClick={async () => {
-                        if (!profileStatus.hasProfile || !hasProfileAccess) return;
+                        if (!profileStatus.hasProfile) return;
                         const newState = !profileStatus.profileMode;
                         try {
                             await window.electronAPI?.profileSetMode?.(newState);
@@ -828,7 +826,7 @@ export function ProfileIntelligenceSettings({ onClose }: { onClose: () => void }
                 <FileUploadEmpty
                     hint="Add your resume as real-time context."
                     uploading={profileUploading}
-                    hasAccess={hasProfileAccess}
+                    hasAccess={true}
                     onBrowse={browseResume}
                     onNeedUpgrade={() => setIsPremiumModalOpen(true)}
                 />
@@ -925,7 +923,7 @@ export function ProfileIntelligenceSettings({ onClose }: { onClose: () => void }
                 <FileUploadEmpty
                     hint="Add a job description as real-time context."
                     uploading={jdUploading}
-                    hasAccess={hasProfileAccess}
+                    hasAccess={true}
                     onBrowse={browseJD}
                     onNeedUpgrade={() => setIsPremiumModalOpen(true)}
                 />

@@ -7800,16 +7800,64 @@ export function initializeIpcHandlers(appState: AppState): void {
     return key;
   };
 
+  const extractProfileDocumentText = async (filePath: string): Promise<string> => {
+    const fileName = path.basename(filePath);
+    const ext = path.extname(filePath).toLowerCase();
+    if (!['.pdf', '.docx', '.txt'].includes(ext)) {
+      throw new Error(`Unsupported file type "${ext || 'none'}". Supported formats: PDF, DOCX, TXT.`);
+    }
+    const stats = await fs.promises.lstat(filePath);
+    if (!stats.isFile()) throw new Error('Selected path is not a regular file. Pick a real document file.');
+    if (stats.size > 50 * 1024 * 1024) throw new Error(`"${fileName}" exceeds the 50 MB limit.`);
+
+    const withTimeout = <T>(promise: Promise<T>, label: string) => Promise.race([
+      promise,
+      new Promise<T>((_, reject) => setTimeout(() => reject(new Error(`${label} timed out after 30s`)), 30_000)),
+    ]);
+
+    try {
+      let content = '';
+      if (ext === '.pdf') {
+        await pinPdfjsWorkerSrcOnce();
+        const { PDFParse } = require('pdf-parse');
+        const parser = new PDFParse({ data: await fs.promises.readFile(filePath) });
+        const data: any = await withTimeout(parser.getText(), 'PDF parse');
+        content = Array.isArray(data?.pages)
+          ? data.pages.map((page: any) => page?.text || '').join('\n\n')
+          : data?.text || '';
+      } else if (ext === '.docx') {
+        const mammoth = require('mammoth');
+        const result: any = await withTimeout<any>(mammoth.extractRawText({ path: filePath }), 'DOCX parse');
+        content = result.value || '';
+      } else {
+        content = await fs.promises.readFile(filePath, 'utf8');
+      }
+      if (!content.trim()) throw new Error(`"${fileName}" parsed to empty text.`);
+      return content;
+    } catch (error: any) {
+      console.error('[IPC] Profile document parser error:', error?.message ?? error);
+      throw new Error(error?.message?.includes('empty text')
+        ? error.message
+        : `Could not parse "${fileName}". The file may be corrupt, password-protected, or unsupported.`);
+    }
+  };
+
+  const ingestProfileDocument = async (orchestrator: any, kind: 'resume' | 'jd', filePath: string) => {
+    if (orchestrator?.isLocalProfileService) {
+      return orchestrator.ingestText(kind, path.basename(filePath), await extractProfileDocumentText(filePath));
+    }
+    const { DocType } = require(['..', 'premium', 'electron', 'knowledge', 'types'].join('/'));
+    return orchestrator.ingestDocument(filePath, kind === 'resume' ? DocType.RESUME : DocType.JD);
+  };
+
+  const deleteProfileDocument = (orchestrator: any, kind: 'resume' | 'jd') => {
+    if (orchestrator?.isLocalProfileService) return orchestrator.deleteDocumentsByType(kind);
+    const { DocType } = require(['..', 'premium', 'electron', 'knowledge', 'types'].join('/'));
+    return orchestrator.deleteDocumentsByType(kind === 'resume' ? DocType.RESUME : DocType.JD);
+  };
+
   safeHandle('profile:upload-resume', async (_, filePath: string) => {
     try {
-      // Premium gate: require active license or free trial for profile features
-      if (!isProOrTrialActive()) {
-        return {
-          success: false,
-          error:
-            'Pro license required. Please activate a license key to use Profile Intelligence features.',
-        };
-      }
       const resolvedPath = consumeSelectedProfilePath(filePath);
       if (!resolvedPath) {
         console.warn('[IPC] profile:upload-resume rejected: path was not produced by profile:select-file or has expired.');
@@ -7823,8 +7871,7 @@ export function initializeIpcHandlers(appState: AppState): void {
           error: 'Knowledge engine not initialized. Please ensure API keys are configured.',
         };
       }
-      const { DocType } = require('../premium/electron/knowledge/types');
-      const result = await orchestrator.ingestDocument(resolvedPath, DocType.RESUME);
+      const result = await ingestProfileDocument(orchestrator, 'resume', resolvedPath);
       if (result?.success) {
         // RC-8 fix: uploading a resume must make it immediately usable. Previously
         // knowledge mode was a SEPARATE manual toggle, so a freshly-uploaded resume
@@ -7897,14 +7944,6 @@ export function initializeIpcHandlers(appState: AppState): void {
 
   safeHandle('profile:set-mode', async (_, enabled: boolean) => {
     try {
-      // Premium gate: only allow enabling profile mode with active license or free trial
-      if (enabled && !isProOrTrialActive()) {
-        return {
-          success: false,
-          error:
-            'Pro license required. Please activate a license key to use Profile Intelligence features.',
-        };
-      }
       const orchestrator = appState.getKnowledgeOrchestrator();
       if (!orchestrator) {
         return { success: false, error: 'Knowledge engine not initialized' };
@@ -7926,8 +7965,7 @@ export function initializeIpcHandlers(appState: AppState): void {
       if (!orchestrator) {
         return { success: false, error: 'Knowledge engine not initialized' };
       }
-      const { DocType } = require('../premium/electron/knowledge/types');
-      orchestrator.deleteDocumentsByType(DocType.RESUME);
+      deleteProfileDocument(orchestrator, 'resume');
       return { success: true };
     } catch (error: any) {
       return { success: false, error: error.message };
@@ -7969,14 +8007,6 @@ export function initializeIpcHandlers(appState: AppState): void {
 
   safeHandle('profile:upload-jd', async (_, filePath: string) => {
     try {
-      // Premium gate
-      if (!isProOrTrialActive()) {
-        return {
-          success: false,
-          error:
-            'Pro license required. Please activate a license key to use Profile Intelligence features.',
-        };
-      }
       const resolvedPath = consumeSelectedProfilePath(filePath);
       if (!resolvedPath) {
         console.warn('[IPC] profile:upload-jd rejected: path was not produced by profile:select-file or has expired.');
@@ -7990,8 +8020,7 @@ export function initializeIpcHandlers(appState: AppState): void {
           error: 'Knowledge engine not initialized. Please ensure API keys are configured.',
         };
       }
-      const { DocType } = require('../premium/electron/knowledge/types');
-      const result = await orchestrator.ingestDocument(resolvedPath, DocType.JD);
+      const result = await ingestProfileDocument(orchestrator, 'jd', resolvedPath);
       if (result?.success) {
         // RC-8 fix: a JD is only useful with knowledge mode on. If a resume is already
         // loaded, setKnowledgeMode(true) takes effect immediately; if not, it no-ops
@@ -8018,8 +8047,7 @@ export function initializeIpcHandlers(appState: AppState): void {
       if (!orchestrator) {
         return { success: false, error: 'Knowledge engine not initialized' };
       }
-      const { DocType } = require('../premium/electron/knowledge/types');
-      orchestrator.deleteDocumentsByType(DocType.JD);
+      deleteProfileDocument(orchestrator, 'jd');
       return { success: true };
     } catch (error: any) {
       return { success: false, error: error.message };
