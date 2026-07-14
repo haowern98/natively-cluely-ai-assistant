@@ -13,6 +13,8 @@ test('word-by-word interviewer partials append into one wrapping dialog bubble',
   assert.match(source, /appendInterviewerTranscriptText/);
   assert.match(source, /\$\{current\}\s\$\{chunk\}/);
   assert.doesNotMatch(source, /mergeRollingTranscriptPartial/);
+  assert.match(source, /const \[activeInterviewerTranscript, setActiveInterviewerTranscript\]/);
+  assert.match(source, /setActiveInterviewerTranscript\(\{ id, text: chunk \}\)/);
 });
 
 test('interviewer dialogs stay display-only and finalize around LLM responses', () => {

@@ -883,7 +883,8 @@ const NativelyInterface: React.FC<NativelyInterfaceProps> = ({
     answerPanelPinnedRef.current = answerPanelPinned;
   }, [answerPanelPinned]);
 
-  const activeInterviewerTranscriptIdRef = useRef<string | null>(null);
+  const [activeInterviewerTranscript, setActiveInterviewerTranscript] = useState<{ id: string; text: string } | null>(null);
+  const activeInterviewerTranscriptRef = useRef<{ id: string; text: string } | null>(null);
   const interviewerTranscriptTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wasProcessingRef = useRef(false);
   const pinAnswerPanelRef = useRef<() => void>(() => {});
@@ -2165,7 +2166,7 @@ const NativelyInterface: React.FC<NativelyInterfaceProps> = ({
   // at most one check per frame and lets the read happen at the natural
   // post-scroll layout point in the frame lifecycle.
   const scrollContainerMounted =
-    messages.length > 0 || isManualRecording || isProcessing || answerPanelPinned;
+    messages.length > 0 || activeInterviewerTranscript !== null || isManualRecording || isProcessing || answerPanelPinned;
   useEffect(() => {
     const container = scrollContainerRef.current;
     if (!container) return;
@@ -2403,7 +2404,8 @@ const NativelyInterface: React.FC<NativelyInterfaceProps> = ({
         clearTimeout(interviewerTranscriptTimerRef.current);
         interviewerTranscriptTimerRef.current = null;
       }
-      activeInterviewerTranscriptIdRef.current = null;
+      activeInterviewerTranscriptRef.current = null;
+      setActiveInterviewerTranscript(null);
       // Reset STT status to 'awaiting-audio' on session reset. The previous
       // session's 'connected' state must not carry over into a new meeting
       // before we've verified live audio is flowing on the new pipeline.
@@ -2890,34 +2892,32 @@ const NativelyInterface: React.FC<NativelyInterfaceProps> = ({
   pinAnswerPanelRef.current = pinAnswerPanel;
 
   const finalizeActiveInterviewerTranscript = useCallback(() => {
-    const id = activeInterviewerTranscriptIdRef.current;
-    if (!id) return;
-    activeInterviewerTranscriptIdRef.current = null;
+    const active = activeInterviewerTranscriptRef.current;
+    if (!active) return;
+    activeInterviewerTranscriptRef.current = null;
+    setActiveInterviewerTranscript(null);
     if (interviewerTranscriptTimerRef.current !== null) {
       clearTimeout(interviewerTranscriptTimerRef.current);
       interviewerTranscriptTimerRef.current = null;
     }
-    setMessages((prev) => prev.map((message) =>
-      message.id === id ? { ...message, isStreaming: false } : message,
-    ));
+    setMessages((prev) => [...prev, { ...active, role: 'interviewer' }]);
   }, []);
 
   const appendInterviewerTranscript = useCallback((text: string) => {
     const chunk = text.trim();
     if (!chunk) return;
-    const activeId = activeInterviewerTranscriptIdRef.current;
-    if (activeId) {
-      setMessages((prev) => prev.map((message) =>
-        message.id === activeId
-          ? { ...message, text: appendInterviewerTranscriptText(message.text, chunk) }
-          : message,
-      ));
+    const active = activeInterviewerTranscriptRef.current;
+    if (active) {
+      const next = { ...active, text: appendInterviewerTranscriptText(active.text, chunk) };
+      activeInterviewerTranscriptRef.current = next;
+      setActiveInterviewerTranscript(next);
       return;
     }
 
     const id = genMessageId();
-    activeInterviewerTranscriptIdRef.current = id;
-    setMessages((prev) => [...prev, { id, role: 'interviewer', text: chunk, isStreaming: true }]);
+    const next = { id, text: chunk };
+    activeInterviewerTranscriptRef.current = next;
+    setActiveInterviewerTranscript({ id, text: chunk });
     const timer = setTimeout(finalizeActiveInterviewerTranscript, INTERVIEWER_TRANSCRIPT_FINALIZE_MS);
     interviewerTranscriptTimerRef.current = timer;
   }, [finalizeActiveInterviewerTranscript]);
@@ -5537,7 +5537,7 @@ Provide only the answer, nothing else.`;
     sttInterviewerError,
   );
   const showAnswerPanel =
-    messages.length > 0 || isManualRecording || isProcessing || answerPanelPinned;
+    messages.length > 0 || activeInterviewerTranscript !== null || isManualRecording || isProcessing || answerPanelPinned;
   // Only surface the STT pill for genuine problems (config error, failed, or a
   // dropped-then-reconnecting channel). The neutral 'awaiting-audio' state
   // ("Listening for audio…") is intentionally suppressed — it added a pill on
@@ -6065,6 +6065,15 @@ Provide only the answer, nothing else.`;
                         renderMessageText={renderMessageText}
                       />
                     ),
+                  )}
+                  {showTranscript && activeInterviewerTranscript && (
+                    <MessageRow
+                      msg={{ ...activeInterviewerTranscript, role: 'interviewer', isStreaming: true }}
+                      isLightTheme={isLightTheme}
+                      appearance={appearance}
+                      onCopy={handleCopy}
+                      renderMessageText={renderMessageText}
+                    />
                   )}
 
                   {/* Active Recording State with Live Transcription */}
