@@ -185,6 +185,22 @@ test('source: stopStreamingLoop clears the watchdog so stop() does not leak time
   );
 });
 
+test('source: diagnostic probe reports VAD and worker state without transcript text', () => {
+  assert.match(
+    source,
+    /\[SttProbe\/local\$\{channelTag\}\]/,
+    'LocalWhisperSTT must emit a rate-limited diagnostic probe',
+  );
+  assert.match(source, /vadOpen=/, 'probe must report whether VAD sees speech');
+  assert.match(source, /workerReady=/, 'probe must report worker readiness');
+  assert.match(source, /lastWorkerMs=/, 'probe must report worker-response age');
+  assert.doesNotMatch(
+    source,
+    /\[SttProbe\/local\][\s\S]{0,250}\$\{[^}]*text/,
+    'probe must not log transcript text',
+  );
+});
+
 // ─── Behavioral smoke test ───────────────────────────────────────────────────
 
 test('behavioral: instance constructs without throwing when worker is dead', () => {

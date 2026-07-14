@@ -143,6 +143,9 @@ export class LocalWhisperSTT extends EventEmitter {
     private lastEmittedText = '';
     private streamingTaskInFlight = false;
     private streamingTaskId: string | null = null;
+    private streamingTaskStartedAt = 0;
+    private lastWorkerMessageAt = 0;
+    private diagnosticNextLogAt = 0;
 
     constructor(modelId: string) {
         super();
@@ -311,6 +314,20 @@ export class LocalWhisperSTT extends EventEmitter {
                 pending.forEach(s => this.dispatchFinal(s.samples));
             }
         }, LocalWhisperSTT.GAP_FLUSH_MS);
+        this.logDiagnosticProbe();
+    }
+
+    private logDiagnosticProbe(): void {
+        const now = Date.now();
+        if (now < this.diagnosticNextLogAt) return;
+        this.diagnosticNextLogAt = now + 5000;
+        const open = this.vad?.peekOpenSegment();
+        const taskAge = this.streamingTaskInFlight && this.streamingTaskStartedAt
+            ? now - this.streamingTaskStartedAt
+            : 0;
+        const workerAge = this.lastWorkerMessageAt ? now - this.lastWorkerMessageAt : -1;
+        const channelTag = this.channelLabel ? `:${this.channelLabel}` : '';
+        console.log(`[SttProbe/local${channelTag}] vadOpen=${!!open} audioMs=${open?.durationMs ?? 0} workerReady=${this.workerReady} inFlight=${this.streamingTaskInFlight} taskMs=${taskAge} lastWorkerMs=${workerAge}`);
     }
 
     finalize(): void {
@@ -407,6 +424,7 @@ export class LocalWhisperSTT extends EventEmitter {
         this.streamingTaskInFlight = true;
         const taskId = `s${++this.taskCounter}`;
         this.streamingTaskId = taskId;
+        this.streamingTaskStartedAt = Date.now();
         const copy = open.samples.slice();
         this.armStreamingWatchdog();
         this.worker.postMessage(
@@ -651,6 +669,7 @@ export class LocalWhisperSTT extends EventEmitter {
 
         worker.on('message', (msg: WorkerOutMessage) => {
             if (this.worker !== worker) return;
+            this.lastWorkerMessageAt = Date.now();
             if (msg.type === 'ready') {
                 this.clearWorkerReadyTimeout();
                 clearLoadSentinel(this.modelId);

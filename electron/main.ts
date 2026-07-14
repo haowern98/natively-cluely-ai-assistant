@@ -14,7 +14,7 @@ import path from "path"
 import fs from "fs"
 import os from "os"
 import dns from "dns"
-import { SystemAudioHealthClassifier } from "./audio/systemAudioHealthClassifier.mjs"
+import { SystemAudioHealthClassifier, peakToPeakInt16LE } from "./audio/systemAudioHealthClassifier.mjs"
 import { autoUpdater } from "electron-updater"
 
 // Override global dns.lookup to resolve macOS system resolver issues with api.natively.software
@@ -2970,6 +2970,8 @@ export class AppState {
   private wireSystemCapture(capture: SystemAudioCapture, label: string = ''): void {
     const prefix = label ? `[Main] ${label} ` : '[Main] ';
     let chunkCount = 0;
+    let probeNextAt = Date.now() + 5000;
+    let probePeakToPeak = 0;
     // Watchdog: if no chunks arrive within 8s of capture start, the most likely
     // causes are (a) Screen Recording permission was revoked between the TCC
     // check and SCK init, (b) the meeting app routes audio to a device the
@@ -3057,6 +3059,12 @@ export class AppState {
       const now = Date.now();
       handleSystemAudioHealthDecision(systemAudioHealth.handle({ kind: 'chunk', nowMs: now, chunk }));
       chunkCount++;
+      probePeakToPeak = Math.max(probePeakToPeak, peakToPeakInt16LE(chunk));
+      if (now >= probeNextAt) {
+        console.log(`${prefix}[SttProbe/system] chunks=${chunkCount} maxPeakToPeak=${probePeakToPeak} stt=${this.googleSTT?.constructor?.name ?? 'null'}`);
+        probeNextAt = now + 5000;
+        probePeakToPeak = 0;
+      }
       if (chunkCount === 1 && stuckTimer) {
         clearTimeout(stuckTimer);
         stuckTimer = null;
