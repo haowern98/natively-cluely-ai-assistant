@@ -41,6 +41,9 @@ const VALID = {
     'gpt-5.2':             ['none', 'low', 'medium', 'high', 'xhigh'],
     'gpt-5.4':             ['none', 'low', 'medium', 'high', 'xhigh'],
     'gpt-5.5':             ['none', 'low', 'medium', 'high', 'xhigh'],
+    'gpt-5.6-sol':         ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
+    'gpt-5.6-terra':       ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
+    'gpt-5.6-luna':        ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
     'gpt-5-codex':         ['low', 'medium', 'high'],
     'gpt-5.1-codex':       ['low', 'medium', 'high'],
     'gpt-5.2-codex':       ['low', 'medium', 'high', 'xhigh'],
@@ -53,7 +56,7 @@ const VALID = {
 describe('resolveCodexReasoningEffort — picks a VALID effort per family (no 400 from codex CLI)', () => {
     for (const [model, valid] of Object.entries(VALID)) {
         test(`${model}: every pick from the union is downgraded to a valid value`, () => {
-            for (const pick of ['none', 'low', 'medium', 'high', 'xhigh']) {
+            for (const pick of ['none', 'low', 'medium', 'high', 'xhigh', 'max']) {
                 const result = resolveCodexReasoningEffort(model, pick);
                 if (result !== undefined) {
                     assert.ok(
@@ -141,5 +144,11 @@ describe('resolveCodexReasoningEffort — picks a VALID effort per family (no 40
     test('5.5 series uses xhigh when valid (gpt-5.5)', () => {
         assert.equal(resolveCodexReasoningEffort('gpt-5.5', 'xhigh'), 'xhigh');
         assert.equal(resolveCodexReasoningEffort('gpt-5.5-codex', 'xhigh'), 'xhigh');
+    });
+
+    test('5.6 models accept max (Ultra)', () => {
+        for (const m of ['gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna']) {
+            assert.equal(resolveCodexReasoningEffort(m, 'max'), 'max');
+        }
     });
 });

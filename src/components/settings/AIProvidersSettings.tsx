@@ -8,7 +8,7 @@ const CODEX_SERVICE_TIERS = ['default', 'fast', 'flex'] as const;
 // Must mirror CodexCliService.CODEX_MODEL_REASONING_EFFORTS in
 // electron/services/CodexCliService.ts. Kept in sync manually because the
 // Settings UI runs in the renderer (no direct module access to main).
-const CODEX_MODEL_REASONING_EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh'] as const;
+const CODEX_MODEL_REASONING_EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 
 // Per-model valid reasoning-effort sets (mirrors CodexCliService's
 // CODEX_MODEL_REASONING_SETS). Longest-match wins so gpt-5.4-codex beats
@@ -24,6 +24,9 @@ const CODEX_MODEL_REASONING_SETS: ReadonlyArray<readonly [string, readonly strin
     ['gpt-5.2',          ['none', 'low', 'medium', 'high', 'xhigh']],
     ['gpt-5.4',          ['none', 'low', 'medium', 'high', 'xhigh']],
     ['gpt-5.5',          ['none', 'low', 'medium', 'high', 'xhigh']],
+    ['gpt-5.6-sol',      ['none', 'low', 'medium', 'high', 'xhigh', 'max']],
+    ['gpt-5.6-terra',    ['none', 'low', 'medium', 'high', 'xhigh', 'max']],
+    ['gpt-5.6-luna',     ['none', 'low', 'medium', 'high', 'xhigh', 'max']],
     ['gpt-5.5-codex',    ['low', 'medium', 'high', 'xhigh']],
     ['gpt-5.4-codex',    ['low', 'medium', 'high', 'xhigh']],
     ['gpt-5.3-codex-spark', ['low', 'medium', 'high']],
@@ -1274,7 +1277,7 @@ export const AIProvidersSettings: React.FC = () => {
                                                 { id: '', name: 'None (default)' },
                                                 ...CODEX_MODEL_REASONING_EFFORTS
                                                     .filter(e => e !== 'none' && valid.includes(e))
-                                                    .map(e => ({ id: e, name: e.charAt(0).toUpperCase() + e.slice(1) })),
+                                                    .map(e => ({ id: e, name: e === 'xhigh' ? 'Extra High' : e === 'max' ? 'Ultra' : e.charAt(0).toUpperCase() + e.slice(1) })),
                                             ];
                                         })()}
                                         onChange={(effort) => saveCodexCliConfig({ ...codexCliConfig, modelReasoningEffort: effort || undefined })}
