@@ -267,14 +267,11 @@ parentPort.on('message', async (msg: any) => {
     try {
       let language: string | null = LANG_MAP[msg.language] ?? null;
       const streaming: boolean = !!msg.streaming;
+      const isEnglishOnly = ENGLISH_ONLY_MODELS.has(loadedModelId);
 
-      // English-only checkpoints (Distil-Whisper + .en variants) have no
-      // multilingual decoder. Force language='english' regardless of the
-      // user's auto/non-English setting so the model isn't asked to
-      // transcribe phonetically into the wrong language.
-      if (ENGLISH_ONLY_MODELS.has(loadedModelId)) {
-        language = 'english';
-      }
+      // English-only checkpoints reject Whisper's task/language generation
+      // options entirely. They always transcribe English, so omit both.
+      if (isEnglishOnly) language = null;
 
       // Streaming partial passes use deterministic settings so consecutive
       // overlapping windows are stable enough for LocalAgreement-2 to
@@ -284,7 +281,7 @@ parentPort.on('message', async (msg: any) => {
       const opts: any = streaming
         ? {
             sampling_rate: 16000,
-            task: 'transcribe',
+            ...(isEnglishOnly ? {} : { task: 'transcribe' }),
             temperature: 0,
             no_speech_threshold: 0.6,
             // Whisper's anti-loop check — drops outputs whose token gzip
@@ -298,13 +295,13 @@ parentPort.on('message', async (msg: any) => {
           }
         : {
             sampling_rate: 16000,
-            task: 'transcribe',
+            ...(isEnglishOnly ? {} : { task: 'transcribe' }),
             condition_on_previous_text: false,
             compression_ratio_threshold: 2.4,
             logprob_threshold: -1.0,
             no_speech_threshold: 0.6,
           };
-      if (language) opts.language = language;
+      if (language && !isEnglishOnly) opts.language = language;
 
       // Use the pre-tokenized prompt cache populated by setPrompt messages.
       // Skip for Moonshine (cached IDs are null in that case anyway).
