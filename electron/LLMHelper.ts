@@ -59,6 +59,7 @@ import { promisify } from 'util';
 import axios from 'axios';
 import { createProviderRateLimiters, RateLimiter } from './services/RateLimiter';
 import { CodexCliConfig, CodexCliService, DEFAULT_CODEX_CLI_CONFIG } from './services/CodexCliService';
+import { resolvePromptOverrides } from './llm/PromptOverrides';
 const execAsync = promisify(exec);
 const NATIVELY_API_URL = (process.env.NATIVELY_API_URL || 'https://api.natively.software').replace(/\/+$/, '');
 
@@ -4299,6 +4300,7 @@ const isMultimodal = !!(imagePaths?.length);
     // by the real answer type). Absent → legacy behavior (no change).
     routeOptions?: StreamRouteOptions
   ): AsyncGenerator<string, void, unknown> {
+    systemPromptOverride = resolvePromptOverrides(systemPromptOverride);
     // OKF Phase 1 (F7 fix): capture the caller-supplied `context` BEFORE the
     // mode-injection block below mutates it by prepending modeContextBlock.
     // For document-grounded answers this is the sanitized rolling-transcript

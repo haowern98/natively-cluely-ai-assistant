@@ -3,6 +3,7 @@
 // Natural spoken tone, concise, never mentions "context" or "retrieval"
 
 import { QueryIntent } from './RAGRetriever';
+import { resolvePromptOverrides } from '../llm/PromptOverrides';
 
 /**
  * Intent-specific hints to append to prompts
@@ -89,7 +90,7 @@ export function buildRAGPrompt(
 
     const intentHint = INTENT_HINTS[intent] || '';
 
-    return systemPrompt
+    return resolvePromptOverrides(systemPrompt)!
         .replace('{intentHint}', intentHint)
         .replace('{context}', context)
         .replace('{query}', query);

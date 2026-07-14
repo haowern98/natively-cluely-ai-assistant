@@ -380,6 +380,10 @@ const SettingsOverlay: React.FC<SettingsOverlayProps> = ({
     const [isUndetectable, setIsUndetectable] = useState(false);
     const [isMousePassthrough, setIsMousePassthrough] = useState(false);
     const [disguiseMode, setDisguiseMode] = useState<'terminal' | 'settings' | 'activity' | 'none'>('none');
+    const [promptLibrary, setPromptLibrary] = useState<Array<{ id: string; label: string; category: string; defaultValue: string; value: string; isOverridden: boolean }>>([]);
+    const [selectedPromptId, setSelectedPromptId] = useState<string | null>(null);
+    const [promptDraft, setPromptDraft] = useState('');
+    const [promptSaving, setPromptSaving] = useState(false);
     const [openOnLogin, setOpenOnLogin] = useState(false);
     const [themeMode, setThemeMode] = useState<'system' | 'light' | 'dark'>('system');
     const [isThemeDropdownOpen, setIsThemeDropdownOpen] = useState(false);
@@ -409,8 +413,40 @@ const SettingsOverlay: React.FC<SettingsOverlayProps> = ({
             window.electronAPI?.getDisguise?.().then(setDisguiseMode).catch(() => { });
             window.electronAPI?.getVerboseLogging?.().then(setVerboseLogging).catch(() => { });
             window.electronAPI?.getMeetingRetention?.().then(setMeetingRetention).catch(() => { });
+            window.electronAPI?.getPromptLibrary?.().then((entries) => {
+                setPromptLibrary(entries);
+                const first = entries[0];
+                if (first) {
+                    setSelectedPromptId(current => current || first.id);
+                    setPromptDraft(current => current || first.value);
+                }
+            }).catch(() => { });
         }
     }, [isOpen]);
+
+    const selectedPrompt = promptLibrary.find(prompt => prompt.id === selectedPromptId) || null;
+    const selectPrompt = (id: string) => {
+        const prompt = promptLibrary.find(entry => entry.id === id);
+        if (!prompt) return;
+        setSelectedPromptId(id);
+        setPromptDraft(prompt.value);
+    };
+    const savePromptOverride = async () => {
+        if (!selectedPrompt) return;
+        setPromptSaving(true);
+        const overrides = Object.fromEntries(promptLibrary.filter(entry => entry.isOverridden).map(entry => [entry.id, entry.value]));
+        if (promptDraft.trim() === selectedPrompt.defaultValue.trim()) delete overrides[selectedPrompt.id];
+        else overrides[selectedPrompt.id] = promptDraft;
+        try {
+            await window.electronAPI.savePromptOverrides(overrides);
+            const entries = await window.electronAPI.getPromptLibrary();
+            setPromptLibrary(entries);
+            const refreshed = entries.find(entry => entry.id === selectedPrompt.id);
+            if (refreshed) setPromptDraft(refreshed.value);
+        } finally {
+            setPromptSaving(false);
+        }
+    };
 
     useEffect(() => {
         if (!showVerboseToast) return;
@@ -2157,6 +2193,42 @@ const SettingsOverlay: React.FC<SettingsOverlayProps> = ({
                                                     <span className="text-xs font-medium">{option.label}</span>
                                                 </button>
                                             ))}
+                                        </div>
+                                    </div>
+
+                                    <div className={`${isLight ? 'bg-bg-card' : 'bg-bg-item-surface'} rounded-xl p-5 border border-border-subtle`}>
+                                        <div className="flex items-start justify-between gap-4 mb-4">
+                                            <div>
+                                                <h3 className="text-lg font-bold text-text-primary">Prompt Library</h3>
+                                                <p className="text-xs text-text-secondary mt-1">Edit model behavior prompts. Built-in defaults stay active until you save an override.</p>
+                                            </div>
+                                            <button onClick={() => window.electronAPI.savePromptOverrides({}).then(() => window.electronAPI.getPromptLibrary()).then(setPromptLibrary)} className="text-xs text-text-secondary hover:text-text-primary flex items-center gap-1">
+                                                <RotateCcw size={13} /> Reset all
+                                            </button>
+                                        </div>
+                                        <div className="grid grid-cols-[190px_minmax(0,1fr)] gap-3 h-[560px] min-h-0">
+                                            <div className="min-h-0 overflow-y-auto space-y-3 pr-1">
+                                                {Array.from(new Set(promptLibrary.map(prompt => prompt.category))).map(category => (
+                                                    <div key={category}>
+                                                        <p className="text-[10px] uppercase tracking-wide text-text-tertiary mb-1">{category}</p>
+                                                        {promptLibrary.filter(prompt => prompt.category === category).map(prompt => (
+                                                            <button key={prompt.id} onClick={() => selectPrompt(prompt.id)} className={`w-full text-left px-2 py-1.5 rounded text-xs mb-0.5 ${selectedPromptId === prompt.id ? 'bg-accent-primary text-white' : 'text-text-secondary hover:bg-bg-subtle-hover hover:text-text-primary'}`}>
+                                                                {prompt.label}{prompt.isOverridden && <span className="ml-1 opacity-70">•</span>}
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                ))}
+                                            </div>
+                                            {selectedPrompt && <div className="min-w-0">
+                                                <div className="flex items-center justify-between mb-2">
+                                                    <p className="text-sm font-semibold text-text-primary">{selectedPrompt.label}</p>
+                                                    <button onClick={() => setPromptDraft(selectedPrompt.defaultValue)} className="text-xs text-text-secondary hover:text-text-primary">Reset</button>
+                                                </div>
+                                                <textarea value={promptDraft} onChange={(event) => setPromptDraft(event.target.value)} className="w-full h-[470px] resize-y rounded-lg bg-bg-input border border-border-subtle p-3 text-xs leading-relaxed text-text-primary font-mono focus:outline-none focus:border-accent-primary" />
+                                                <div className="flex justify-end mt-3">
+                                                    <button disabled={promptSaving} onClick={savePromptOverride} className="px-3 py-1.5 rounded bg-accent-primary text-white text-xs font-medium disabled:opacity-50">{promptSaving ? 'Saving…' : 'Save override'}</button>
+                                                </div>
+                                            </div>}
                                         </div>
                                     </div>
 

@@ -18,6 +18,7 @@
 //   - No mention of OCR. The model receives the actual image.
 
 import type { ScreenUnderstandingRequest } from './ScreenUnderstandingService';
+import { resolvePromptOverrides } from '../../llm/PromptOverrides';
 
 export const DIRECT_VISION_SYSTEM_PROMPT = `You are Natively's screen understanding and live assistance engine.
 Analyze the attached screenshot DIRECTLY. You can see the image — do not pretend you cannot.
@@ -103,7 +104,7 @@ export function buildVisionPrompts(req: ScreenUnderstandingRequest): {
     : 'Extract structured information from the attached screenshot. Return JSON only.');
 
   return {
-    systemPrompt,
+    systemPrompt: resolvePromptOverrides(systemPrompt)!,
     userPrompt: userPromptParts.join('\n\n'),
     isTechnical,
   };

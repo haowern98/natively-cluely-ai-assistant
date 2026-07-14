@@ -103,6 +103,8 @@ export interface ElectronAPI {
   onOverlayMousePassthroughChanged: (callback: (enabled: boolean) => void) => () => void
   setDisguise: (mode: 'terminal' | 'settings' | 'activity' | 'none') => Promise<{ success: boolean; error?: string }>
   getDisguise: () => Promise<'none' | 'terminal' | 'settings' | 'activity'>
+  getPromptLibrary: () => Promise<Array<{ id: string; label: string; category: string; defaultValue: string; value: string; isOverridden: boolean }>>
+  savePromptOverrides: (overrides: Record<string, string>) => Promise<{ success: boolean }>
   onDisguiseChanged: (callback: (mode: 'terminal' | 'settings' | 'activity' | 'none') => void) => () => void
   setOpenAtLogin: (open: boolean) => Promise<{ success: boolean; error?: string }>
   getOpenAtLogin: () => Promise<boolean>

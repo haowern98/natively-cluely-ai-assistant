@@ -1196,6 +1196,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setDisguise: (mode: 'terminal' | 'settings' | 'activity' | 'none') =>
     ipcRenderer.invoke('set-disguise', mode),
   getDisguise: () => ipcRenderer.invoke('get-disguise'),
+  getPromptLibrary: () => ipcRenderer.invoke('prompt-library:get'),
+  savePromptOverrides: (overrides: Record<string, string>) => ipcRenderer.invoke('prompt-library:save', overrides),
   onDisguiseChanged: (callback: (mode: 'terminal' | 'settings' | 'activity' | 'none') => void) => {
     const subscription = (_: any, mode: any) => callback(mode);
     ipcRenderer.on('disguise-changed', subscription);

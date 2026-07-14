@@ -36,6 +36,7 @@ import { recordAttribution, hindsightModeFor, type AttributionInput } from './in
 import { routeContext, isBackwardLookingQuery } from './intelligence/ContextRouter';
 import { SearchOrchestrator, type SearchCandidate } from './intelligence/SearchOrchestrator';
 import { CHAT_MODE_PROMPT } from './llm/prompts';
+import { getPromptLibrary, savePromptOverrides } from './llm/PromptOverrides';
 import { isAssistantIdentityQuestion, profileFactsReady } from './llm/manualProfileIntelligence';
 import { buildManualProfileEvidenceRoute } from './llm/profileAnswerBackend';
 import { DOC_GROUNDED_TOKEN_BUDGET } from './services/ModeContextRetriever';
@@ -3332,6 +3333,12 @@ export function initializeIpcHandlers(appState: AppState): void {
 
   safeHandle('get-disguise', async () => {
     return appState.getDisguise();
+  });
+
+  safeHandle('prompt-library:get', () => getPromptLibrary());
+  safeHandle('prompt-library:save', (_, overrides: Record<string, string>) => {
+    savePromptOverrides(overrides);
+    return { success: true };
   });
 
   safeHandle('set-open-at-login', async (_, openAtLogin: boolean) => {
