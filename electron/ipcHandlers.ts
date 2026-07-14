@@ -6765,7 +6765,7 @@ export function initializeIpcHandlers(appState: AppState): void {
         if (imagePaths && imagePaths.length > 0) {
           if (
             !Array.isArray(imagePaths) ||
-            imagePaths.length > 5 ||
+            imagePaths.length > 20 ||
             imagePaths.some(
               (imagePath) => typeof imagePath !== 'string' || imagePath.trim().length === 0,
             )

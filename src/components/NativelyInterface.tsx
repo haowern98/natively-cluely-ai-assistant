@@ -247,6 +247,7 @@ const buildConversationContextFromMessages = (items: Message[]): string =>
     .join('\n');
 
 const INTERVIEWER_TRANSCRIPT_FINALIZE_MS = 3 * 60 * 1000;
+const ATTACHED_SCREENSHOT_LIMIT = 20;
 
 const appendInterviewerTranscriptText = (current: string, incoming: string): string => {
   const chunk = incoming.trim();
@@ -2426,10 +2427,10 @@ const NativelyInterface: React.FC<NativelyInterfaceProps> = ({
   const handleScreenshotAttach = (data: { path: string; preview: string }) => {
     setIsExpanded(true);
     setAttachedContext((prev) => {
-      // Prevent duplicates and cap at 5
+      // Prevent duplicates and retain enough context for batched vision requests.
       if (prev.some((s) => s.path === data.path)) return prev;
       const updated = [...prev, data];
-      return updated.slice(-5); // Keep last 5
+      return updated.slice(-ATTACHED_SCREENSHOT_LIMIT);
     });
   };
 
@@ -3385,7 +3386,7 @@ const NativelyInterface: React.FC<NativelyInterfaceProps> = ({
     const pending = pendingCaptureRef.current;
     let currentAttachments = attachedContext;
     if (pending && !currentAttachments.some((s) => s.path === pending.path)) {
-      currentAttachments = [...currentAttachments, pending].slice(-5);
+      currentAttachments = [...currentAttachments, pending].slice(-ATTACHED_SCREENSHOT_LIMIT);
     }
 
     if (currentAttachments.length > 0) {
@@ -5074,7 +5075,7 @@ Provide only the answer, nothing else.`;
 
       setAttachedContext((prev) => {
         if (prev.some((s) => s.path === data.path)) return prev;
-        return [...prev, data].slice(-5);
+        return [...prev, data].slice(-ATTACHED_SCREENSHOT_LIMIT);
       });
 
       // Use requestAnimationFrame so we wait for at least one paint cycle —
