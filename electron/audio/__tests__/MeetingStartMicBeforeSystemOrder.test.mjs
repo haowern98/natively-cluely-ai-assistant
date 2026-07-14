@@ -73,6 +73,26 @@ function assertMicStartsBeforeSystem(body, label) {
   );
 }
 
+function assertMicFailureDoesNotBlockSystemStt(body, label) {
+  const code = scrubNonCode(body);
+  const micIdx = code.search(/this\.microphoneCapture\?\.start\(\)/);
+  const systemIdx = code.search(/this\.systemAudioCapture\?\.start\(\)/);
+  const interviewerSttIdx = code.search(/this\.googleSTT\?\.start\(\)/);
+  const catchIdx = code.indexOf('catch', micIdx);
+
+  assert.ok(micIdx >= 0, `${label}: could not find microphoneCapture.start()`);
+  assert.ok(systemIdx >= 0, `${label}: could not find systemAudioCapture.start()`);
+  assert.ok(interviewerSttIdx >= 0, `${label}: could not find interviewer STT start()`);
+  assert.ok(
+    catchIdx >= 0 && catchIdx < systemIdx,
+    `${label}: a microphone-start failure must be caught before system audio starts.`,
+  );
+  assert.ok(
+    systemIdx < interviewerSttIdx,
+    `${label}: system audio must still start before interviewer STT.`,
+  );
+}
+
 test('startMeeting starts microphone before system audio', () => {
   assertMicStartsBeforeSystem(extractMethodBody('startMeeting'), 'startMeeting');
 });
@@ -83,6 +103,12 @@ test('reconfigureAudio restarts microphone before system audio during active mee
 
 test('reconfigureSttProvider restarts microphone before system audio during active meetings', () => {
   assertMicStartsBeforeSystem(extractMethodBody('_doReconfigureSttProvider'), '_doReconfigureSttProvider');
+});
+
+test('a missing microphone does not block system-audio STT startup', () => {
+  for (const methodName of ['startMeeting', 'reconfigureAudio', '_doReconfigureSttProvider']) {
+    assertMicFailureDoesNotBlockSystemStt(extractMethodBody(methodName), methodName);
+  }
 });
 
 test('restartCapturesAfterResume restarts microphone before system audio', () => {

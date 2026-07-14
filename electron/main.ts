@@ -4098,8 +4098,14 @@ export class AppState {
     if (this.isMeetingActive) {
       // Mic first: lazy mic start constructs the cpal input stream; do it
       // before starting the CoreAudio system tap to avoid HAL contention.
-      this.microphoneCapture?.start();
-      this.googleSTT_User?.start();
+      let microphoneStarted = false;
+      try {
+        this.microphoneCapture?.start();
+        microphoneStarted = !!this.microphoneCapture;
+      } catch (err) {
+        console.warn('[Main] Microphone failed to start; continuing with system audio STT:', err);
+      }
+      if (microphoneStarted) this.googleSTT_User?.start();
       this.systemAudioCapture?.start();
       this.googleSTT?.start();
     }
@@ -4201,8 +4207,14 @@ export class AppState {
       await this.setupSystemAudioPipeline();
       // Mic first: lazy mic start constructs the cpal input stream; do it
       // before starting the CoreAudio system tap to avoid HAL contention.
-      this.microphoneCapture?.start();
-      this.googleSTT_User?.start();
+      let microphoneStarted = false;
+      try {
+        this.microphoneCapture?.start();
+        microphoneStarted = !!this.microphoneCapture;
+      } catch (err) {
+        console.warn('[Main] Microphone failed to start; continuing with system audio STT:', err);
+      }
+      if (microphoneStarted) this.googleSTT_User?.start();
       this.systemAudioCapture?.start();
       this.googleSTT?.start();
     }
@@ -5124,9 +5136,17 @@ export class AppState {
         // device IO proc is already active (observed: logs stop after
         // `[Microphone] Device: ...`). Keep launch-time mic discipline by
         // staying lazy, but restore the pre-fix HAL ordering inside meetings.
-        this.microphoneCapture?.start();
-        this.googleSTT_User?.start();
-        userSttStartedByInit = true;
+        let microphoneStarted = false;
+        try {
+          this.microphoneCapture?.start();
+          microphoneStarted = !!this.microphoneCapture;
+        } catch (err) {
+          console.warn('[Main] Microphone failed to start; continuing with system audio STT:', err);
+        }
+        if (microphoneStarted) {
+          this.googleSTT_User?.start();
+          userSttStartedByInit = true;
+        }
 
         // Start System Audio after the mic stream has been constructed.
         this.systemAudioCapture?.start();
